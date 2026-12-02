@@ -1,0 +1,477 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+html {
+  scroll-padding-bottom: 6rem;
+}
+input,
+textarea,
+select {
+  scroll-margin-bottom: 6rem;
+}
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 1rem;
+  }
+}
+
+@custom-variant dark (&:is(.dark *));
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where([data-reduce-motion="true"] *) {
+    @slot;
+  }
+}
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:where(html:not([data-reduce-motion="true"]) *) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * 다온신타로 — 신비로운 보라/딥블루 + 골드 디자인 시스템
+ * 모든 색상은 oklch 형식. 컴포넌트에서는 의미 토큰만 사용.
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-gold: var(--gold);
+  --color-gold-foreground: var(--gold-foreground);
+  --color-mystic: var(--mystic);
+  --color-mystic-foreground: var(--mystic-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-kakao: var(--kakao);
+  --color-kakao-foreground: var(--kakao-foreground);
+
+  --font-display: "Cormorant Garamond", "Noto Serif KR", serif;
+  --font-sans: "Noto Sans KR", system-ui, sans-serif;
+
+  --shadow-glow: 0 0 40px oklch(0.78 0.15 85 / 0.35);
+  --shadow-mystic: 0 20px 60px -20px oklch(0.15 0.1 280 / 0.6);
+  --shadow-card: 0 10px 40px -10px oklch(0.05 0.05 280 / 0.8);
+
+  --gradient-mystic: linear-gradient(
+    135deg,
+    oklch(0.18 0.08 280) 0%,
+    oklch(0.22 0.12 295) 50%,
+    oklch(0.15 0.1 260) 100%
+  );
+  --gradient-gold: linear-gradient(
+    135deg,
+    oklch(0.85 0.13 85) 0%,
+    oklch(0.72 0.16 75) 50%,
+    oklch(0.6 0.14 70) 100%
+  );
+  --gradient-cosmic: radial-gradient(
+    ellipse at top,
+    oklch(0.25 0.15 295) 0%,
+    oklch(0.1 0.05 270) 60%,
+    oklch(0.06 0.03 260) 100%
+  );
+
+  --transition-mystic: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+:root {
+  --radius: 0.875rem;
+
+  /* 신비로운 다크 우주 베이스 (기본은 다크 톤) */
+  --background: oklch(0.09 0.04 270);
+  --foreground: oklch(0.96 0.02 85);
+
+  --card: oklch(0.14 0.06 275);
+  --card-foreground: oklch(0.96 0.02 85);
+
+  --popover: oklch(0.13 0.05 275);
+  --popover-foreground: oklch(0.96 0.02 85);
+
+  /* Primary: 신비로운 딥 퍼플 */
+  --primary: oklch(0.45 0.2 295);
+  --primary-foreground: oklch(0.98 0.01 85);
+
+  /* Secondary: 딥 네이비 */
+  --secondary: oklch(0.22 0.08 270);
+  --secondary-foreground: oklch(0.96 0.02 85);
+
+  --muted: oklch(0.18 0.05 275);
+  --muted-foreground: oklch(0.7 0.04 280);
+
+  --accent: oklch(0.3 0.12 290);
+  --accent-foreground: oklch(0.98 0.01 85);
+
+  /* Gold — 강조 토큰 */
+  --gold: oklch(0.78 0.14 82);
+  --gold-foreground: oklch(0.12 0.04 270);
+
+  /* Mystic — 보조 강조 (라이트 퍼플) */
+  --mystic: oklch(0.65 0.2 300);
+  --mystic-foreground: oklch(0.98 0.01 85);
+
+  --destructive: oklch(0.6 0.22 25);
+  --destructive-foreground: oklch(0.98 0.01 85);
+
+  --border: oklch(0.78 0.14 82 / 0.18);
+  --input: oklch(0.22 0.08 275);
+  --ring: oklch(0.78 0.14 82 / 0.5);
+
+  --kakao: oklch(0.93 0.17 98);
+  --kakao-foreground: oklch(0.18 0.01 270);
+}
+
+.dark {
+  /* 동일한 다크 테마 유지 */
+  --background: oklch(0.09 0.04 270);
+  --foreground: oklch(0.96 0.02 85);
+  --card: oklch(0.14 0.06 275);
+  --card-foreground: oklch(0.96 0.02 85);
+  --popover: oklch(0.13 0.05 275);
+  --popover-foreground: oklch(0.96 0.02 85);
+  --primary: oklch(0.45 0.2 295);
+  --primary-foreground: oklch(0.98 0.01 85);
+  --secondary: oklch(0.22 0.08 270);
+  --secondary-foreground: oklch(0.96 0.02 85);
+  --muted: oklch(0.18 0.05 275);
+  --muted-foreground: oklch(0.7 0.04 280);
+  --accent: oklch(0.3 0.12 290);
+  --accent-foreground: oklch(0.98 0.01 85);
+  --gold: oklch(0.78 0.14 82);
+  --gold-foreground: oklch(0.12 0.04 270);
+  --mystic: oklch(0.65 0.2 300);
+  --mystic-foreground: oklch(0.98 0.01 85);
+  --destructive: oklch(0.6 0.22 25);
+  --destructive-foreground: oklch(0.98 0.01 85);
+  --border: oklch(0.78 0.14 82 / 0.18);
+  --input: oklch(0.22 0.08 275);
+  --ring: oklch(0.78 0.14 82 / 0.5);
+
+  --kakao: oklch(0.93 0.17 98);
+  --kakao-foreground: oklch(0.18 0.01 270);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    font-family: var(--font-sans);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    background-image:
+      radial-gradient(circle at 20% 10%, oklch(0.3 0.15 295 / 0.25) 0%, transparent 50%),
+      radial-gradient(circle at 80% 80%, oklch(0.25 0.12 270 / 0.3) 0%, transparent 50%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * period-comparison 전환 토큰
+ * 타이밍/이징을 여기서만 바꾸면 범례·차트 전환이 일괄 조정된다.
+ * ------------------------------------------------------------------------- */
+:root {
+  --pc-transition-property:
+    color, background-color, border-color, box-shadow, fill, stroke, opacity, transform;
+  --pc-transition-duration: 200ms;
+  --pc-transition-easing: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* 모션 감소 환경용 대체값 (완전 제거 대신 짧은 색상 전환만 유지) */
+  --pc-transition-property-reduced:
+    color, background-color, border-color, fill, stroke, opacity, box-shadow;
+  --pc-transition-duration-reduced: 100ms;
+  --pc-transition-easing-reduced: linear;
+}
+
+@utility pc-transition {
+  transition-property: var(--pc-transition-property);
+  transition-duration: var(--pc-transition-duration);
+  transition-timing-function: var(--pc-transition-easing);
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: var(--pc-transition-property-reduced);
+    transition-duration: var(--pc-transition-duration-reduced);
+    transition-timing-function: var(--pc-transition-easing-reduced);
+  }
+
+  &:where([data-reduce-motion="true"] *) {
+    transition-property: var(--pc-transition-property-reduced);
+    transition-duration: var(--pc-transition-duration-reduced);
+    transition-timing-function: var(--pc-transition-easing-reduced);
+  }
+}
+
+/* 별빛 반짝임 애니메이션 */
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes float-mystic {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-12px) rotate(2deg);
+  }
+}
+
+@keyframes glow-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 20px oklch(0.78 0.14 82 / 0.3);
+  }
+  50% {
+    box-shadow: 0 0 50px oklch(0.78 0.14 82 / 0.6);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+.animate-twinkle {
+  animation: twinkle 3s ease-in-out infinite;
+}
+
+.animate-float-mystic {
+  animation: float-mystic 6s ease-in-out infinite;
+}
+
+.animate-glow-pulse {
+  animation: glow-pulse 3s ease-in-out infinite;
+}
+
+.text-shimmer {
+  /* Color fallbacks emitted by the CSS optimizer must not reset text clipping. */
+  background-image: linear-gradient(
+    90deg,
+    var(--gold) 0%,
+    oklch(0.92 0.1 85) 50%,
+    var(--gold) 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 4s linear infinite;
+}
+
+.bg-cosmic {
+  background: var(--gradient-cosmic);
+}
+
+.bg-mystic {
+  background: var(--gradient-mystic);
+}
+
+.bg-gold-gradient {
+  background: var(--gradient-gold);
+}
+
+/* 별 배경 */
+.starfield {
+  position: relative;
+  overflow: hidden;
+}
+
+.starfield::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(2px 2px at 20% 30%, oklch(0.95 0.05 85), transparent),
+    radial-gradient(1px 1px at 60% 70%, oklch(0.9 0.04 280), transparent),
+    radial-gradient(1.5px 1.5px at 80% 20%, oklch(0.95 0.05 85), transparent),
+    radial-gradient(1px 1px at 30% 80%, oklch(0.9 0.04 280), transparent),
+    radial-gradient(2px 2px at 90% 50%, oklch(0.95 0.05 85), transparent),
+    radial-gradient(1px 1px at 50% 50%, oklch(0.9 0.04 280), transparent);
+  background-size: 200% 200%;
+  opacity: 0.6;
+  animation: twinkle 4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* 고대비/색각 이상 환경에서도 SLA 차트 라벨과 막대가 구분되도록 보강 */
+@media (prefers-contrast: more) {
+  .sla-rate-label {
+    font-weight: 800;
+    text-shadow: 0 0 4px color-mix(in oklab, var(--background) 95%, transparent);
+  }
+}
+
+@media (forced-colors: active) {
+  .sla-rate-label {
+    fill: CanvasText;
+    text-shadow: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 수동 "애니메이션 줄이기" 토글 (앱 설정)
+ * <html data-reduce-motion="true"> 가 붙으면 OS 설정과 동일하게 동작한다.
+ * ------------------------------------------------------------------------- */
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  /* 갑작스러운 전환을 피하도록 아주 짧은 색상 전환은 유지 */
+  transition-duration: var(--pc-transition-duration-reduced, 100ms) !important;
+  transition-property:
+    color, background-color, border-color, fill, stroke, opacity, box-shadow !important;
+  scroll-behavior: auto !important;
+}
+
+/* OS 의 prefers-reduced-motion 에서도 동일한 규칙을 적용한다. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: var(--pc-transition-duration-reduced, 100ms) !important;
+    transition-property:
+      color, background-color, border-color, fill, stroke, opacity, box-shadow !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 모션 감소 상태 렌더링 최적화
+ * 애니메이션 정지에 더해, 합성/페인트 비용이 큰 효과까지 정적으로 만들어
+ * 전체 레이아웃이 더 빠르게 그려지도록 한다.
+ * ------------------------------------------------------------------------- */
+@layer utilities {
+  [data-reduce-motion="true"] body,
+  [data-reduce-motion="true"] .starfield::before,
+  [data-reduce-motion="true"] .animate-twinkle,
+  [data-reduce-motion="true"] .animate-float-mystic,
+  [data-reduce-motion="true"] .animate-glow-pulse,
+  [data-reduce-motion="true"] .text-shimmer {
+    will-change: auto !important;
+  }
+
+  /* 고정 배경은 스크롤마다 전체 리페인트를 유발한다 */
+  [data-reduce-motion="true"] body {
+    background-attachment: scroll !important;
+  }
+
+  /* 장식용 별 레이어는 페인트 비용만 있고 정보가 없다 */
+  [data-reduce-motion="true"] .starfield::before {
+    display: none !important;
+  }
+
+  /* 그라디언트 클리핑 텍스트 → 단색 (텍스트 레이어 합성 제거) */
+  [data-reduce-motion="true"] .text-shimmer {
+    background: none !important;
+    -webkit-background-clip: border-box !important;
+    background-clip: border-box !important;
+    color: var(--gold) !important;
+  }
+
+  /* 반짝임/글로우 요소는 정적인 최종 상태로 고정 */
+  [data-reduce-motion="true"] .animate-twinkle {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  [data-reduce-motion="true"] .animate-float-mystic {
+    transform: none !important;
+  }
+  [data-reduce-motion="true"] .animate-glow-pulse {
+    box-shadow: 0 0 20px oklch(0.78 0.14 82 / 0.3) !important;
+  }
+
+  /* 화면 밖 섹션의 렌더링을 지연시켜 초기 페인트를 앞당긴다 */
+  [data-reduce-motion="true"] [data-defer-render] {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 600px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    body {
+      background-attachment: scroll !important;
+      will-change: auto !important;
+    }
+    .starfield::before {
+      display: none !important;
+    }
+    .text-shimmer {
+      background: none !important;
+      -webkit-background-clip: border-box !important;
+      background-clip: border-box !important;
+      color: var(--gold) !important;
+      will-change: auto !important;
+    }
+    .animate-twinkle {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+    .animate-float-mystic {
+      transform: none !important;
+    }
+    .animate-glow-pulse {
+      box-shadow: 0 0 20px oklch(0.78 0.14 82 / 0.3) !important;
+    }
+    [data-defer-render] {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 600px;
+    }
+  }
+}

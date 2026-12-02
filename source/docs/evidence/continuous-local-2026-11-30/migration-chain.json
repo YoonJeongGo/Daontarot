@@ -1,0 +1,193 @@
+{
+  "command": "node .local/continuous-local-20261130/chain.mjs",
+  "startedAt": "2026-11-30T13:49:23.470Z",
+  "sourceBefore": "e73dd8e67244664bbcd04e60908160bf6819445fa6ab82e98c73d1b426a07306",
+  "scope": "Single empty PGlite with the project booking-db test bootstrap, emulated auth/storage, pgcrypto and btree_gist. This is a selected migration-chain compatibility check only. No official Supabase, native cluster or API.",
+  "prerequisites": [
+    {
+      "name": "20261026010000_payment_sandbox.sql",
+      "sha256": "bc8bcb3235f48de10f2abab8e4ba8ec213274d7af4983d49163938a6b64e75ad"
+    },
+    {
+      "name": "20261026020000_availability_customer_blocks.sql",
+      "sha256": "d51f57da7054200568afddeda2657174c6a759fa04f4c8dad69aef148dc35a48"
+    },
+    {
+      "name": "20261026030000_reviews_presence_rankings.sql",
+      "sha256": "b037bc7ba7586fabe7d232c7eeeb092cd897a2e5fddc875651a947d93229d0f4"
+    },
+    {
+      "name": "20261027010000_rank_cache_safeupdate.sql",
+      "sha256": "1c3c394dbb68f9f9989cd283abbacf6e352862b8fc94a5f995665f915ffdd389"
+    },
+    {
+      "name": "20261027020000_reference_catalog.sql",
+      "sha256": "d6e4521bb3e1c23058259a13b0bda1327598b895d29e45ef1b992bc918606ccf"
+    },
+    {
+      "name": "20261027030000_reference_support.sql",
+      "sha256": "172125baae558b20437eb5e6ccd176c2ae2a0c866b9ce27359609207198a3e61"
+    },
+    {
+      "name": "20261027040000_reference_support_guards.sql",
+      "sha256": "f3342056701c1c929d20131f23c01cf30c235dbd6c63ea7f8e55b11b3b40ac30"
+    },
+    {
+      "name": "20261027050000_reference_catalog_extensions.sql",
+      "sha256": "150716eb9af8dab2885ab681fe2bc32d845931b76b0dd3862aa939a105cfff5b"
+    },
+    {
+      "name": "20261027070000_reference_review_extensions.sql",
+      "sha256": "ebbc59ea1e45688bbe10ea24c0c4b88dbd1a0ee21875c0c7dcba70bd43b0110f"
+    },
+    {
+      "name": "20261027090000_reference_inquiry_chat.sql",
+      "sha256": "87e401a5882334cc4f8c42fb711ab914b8cd02a6483c25f6da909b36d2ae5ea6"
+    },
+    {
+      "name": "20261027130000_reference_review_library.sql",
+      "sha256": "df465c6a947ad8c5bb6f7da22ab814f1dc969479acaf4b21d7998e99c3bcb714"
+    },
+    {
+      "name": "20261028010000_reference_publication.sql",
+      "sha256": "59c69f09342e5daeec3a7812284a33072625cffbe97c74076315b0d1ddd988f0"
+    },
+    {
+      "name": "20261029010000_reference_benefits_ledger.sql",
+      "sha256": "500cc460b501f1d843c08ee448e8a5bb320eb6bca8cccc2bce97bbc46f4818cb"
+    },
+    {
+      "name": "20261029040000_reference_benefit_gifts.sql",
+      "sha256": "cbba695d24c33251d3960819b3799bd3d0a8b4ae19c54cc95c9623e2eae9134c"
+    },
+    {
+      "name": "20261029050000_reference_inquiry_inbox.sql",
+      "sha256": "1a420cbe36e193dcf92507c50488a38cabceab04120d1f4e293b33dad89c67e8"
+    },
+    {
+      "name": "20261029060000_reference_inquiry_purposes.sql",
+      "sha256": "0e226f94721535abcb070349d019befa4f1daa58532bab7256abff913d72a5c9"
+    },
+    {
+      "name": "20261029070000_reference_counselor_subscriptions.sql",
+      "sha256": "13f671bebbb4e257e30370cfb7ac965bfdd368bbb4345f6bdb1b05d2e01aa7ef"
+    },
+    {
+      "name": "20261029130000_reference_trial_flash_inventory.sql",
+      "sha256": "e210ad0afa484d593639713672ecd9e54950f5f168a94c565c4bce5295c0cdbe"
+    },
+    {
+      "name": "20261029160000_trial_flash_participant_scope.sql",
+      "sha256": "63ea5063077663685d5dc2482fb738c0e04e7261d7a0cd539697dce5c94844c5"
+    },
+    {
+      "name": "20261029170000_trial_flash_list_record_scope.sql",
+      "sha256": "1e7a925afd7de4652148d43cb9689d73cc09c409f6958332a5ed436ad645aa98"
+    },
+    {
+      "name": "20261030020000_reference_trial_flash_discovery.sql",
+      "sha256": "ffb8c9fea0800f092167d18c81566ebd6824616fcbc7dddc60340d60efc2bb69"
+    },
+    {
+      "name": "20261030040000_reference_counselor_coupons.sql",
+      "sha256": "8666c94a1c18a8790c2f6555b8d3d0350a8a5cab19bbe207d351fe8b405cdd09"
+    },
+    {
+      "name": "20261030050000_reference_review_elapsed.sql",
+      "sha256": "f97747e85b215c60dc46262da291c377fd91b84839581cd348e3341c376412ee"
+    },
+    {
+      "name": "20261031010000_support_document_audiences.sql",
+      "sha256": "6de9f5da08d1c420d57810617ffc892e9f921bacfcc36d875b4a673eb4519c31"
+    },
+    {
+      "name": "20261102010000_catalog_discovery_filters.sql",
+      "sha256": "f14ad42a25ad9df99558eb2f78498c17101911cddbd665ce383c4403d7648598"
+    },
+    {
+      "name": "20261103010000_catalog_blog_link_moderation.sql",
+      "sha256": "8e0e22f3d34eac02aac056067ecc5a36b59dbb32b760492b7447e807ca3bc5d1"
+    },
+    {
+      "name": "20261103020000_catalog_consulted_filter.sql",
+      "sha256": "d6999a9bdf0e12e04ba48db4c4bde90b2f65a9287329e5c0a2791e106484d696"
+    },
+    {
+      "name": "20261106010000_catalog_vacation_projection.sql",
+      "sha256": "fdad5719e28072cbf8283f23eb6ddc80a177092699d67af764d2171c51c6f374"
+    },
+    {
+      "name": "20261115010000_review_library_style_filter.sql",
+      "sha256": "87904e777c9508bf7f2cd86bc722a4baa7a2b352dc35cc1483b0649203554785"
+    },
+    {
+      "name": "20261129010000_benefit_point_history.sql",
+      "sha256": "e55db82f3499b2f1b546f4134c9063c4a9013c04390bbed9b41c25bf16fb45e5"
+    }
+  ],
+  "targets": [
+    {
+      "name": "20261130010000_counselor_booking_option.sql",
+      "sha256": "2c6bb89ba0a70162110aeaf759c79dde8ce567feb343ac4442241d2a9eb06263"
+    },
+    {
+      "name": "20261130020000_inquiry_service_quotes.sql",
+      "sha256": "b6719c0e183c5ced6501c86a391798a69961461a51decc7892924af3db2c2f22"
+    },
+    {
+      "name": "20261130030000_inquiry_addon_purpose.sql",
+      "sha256": "d29a87b8c4ed33ba7b5c5ff1f5f6b2c4bf283b5430b8f7b772ea707a81c07892"
+    },
+    {
+      "name": "20261130040000_current_public_policy.sql",
+      "sha256": "c5218b3237080c827f0dfe52d4b38a62179f23dd85907ca0e50b5d34f2a50964"
+    },
+    {
+      "name": "20261130050000_counselor_public_venue.sql",
+      "sha256": "87bd5475b0da69821cba9b8f64aa03411c06a8321735aeed70a2f8045ae0e440"
+    },
+    {
+      "name": "20261130060000_counselor_inquiry_quote_rooms.sql",
+      "sha256": "bf7514b0269b22ff2343366e9baa9f639e732741bd02f7293a04461becfa026e"
+    },
+    {
+      "name": "20261130070000_catalog_note_filter.sql",
+      "sha256": "d8f04480b4632605c31071a567bdee42c9991fdb01806f965137a5934caa0a8d"
+    },
+    {
+      "name": "20261130080000_featured_review_page.sql",
+      "sha256": "f4fe81b3e3bca582c5819476ea1797537f79fbc4c723d3c14986b63dcb096939"
+    },
+    {
+      "name": "20261130090000_trial_consult_passes.sql",
+      "sha256": "f02fc14d5fe40398ecf1372ccbd00449a01dfff3b85f7a4619db5224f909ae9e"
+    }
+  ],
+  "officialSql": 0,
+  "mainWrites": 0,
+  "fixtureBootstrap": {
+    "file": "src/test/db/booking-db.ts",
+    "factory": "createBookingDb",
+    "sha256": "5c3f7107dff5fd90a106f066ab551bee5501553eee7b88d9c5b8112a34edacf9",
+    "extraExtension": "pgcrypto in extensions schema"
+  },
+  "partialPrerequisite": {
+    "name": "20261028020000_reference_replies_notifications.sql",
+    "startLine": 45,
+    "endLine": 58,
+    "sha256": "f14cb2f2904a21058c19f2369f54e7bf5505ce962b457020690e2cf4d87e23b2",
+    "includedInFullFileCounts": false
+  },
+  "readChecks": [
+    "default catalog has no published note providers",
+    "previous unconfigured booking offer falls back",
+    "unpublished policy not visible",
+    "counselor quote list empty without offers",
+    "featured review projection runs on combined schema"
+  ],
+  "status": "PASS",
+  "exitCode": 0,
+  "finishedAt": "2026-11-30T13:49:25.552Z",
+  "sourceAfter": "e73dd8e67244664bbcd04e60908160bf6819445fa6ab82e98c73d1b426a07306",
+  "unappliedTargets": []
+}

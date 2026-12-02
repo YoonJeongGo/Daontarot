@@ -1,0 +1,37 @@
+{
+  "checkedAt": "2026-11-30T13:39:20.013Z",
+  "context": "host read-only on previously approved loopback main",
+  "command": [
+    "docker",
+    "--host",
+    "npipe:////./pipe/dockerDesktopLinuxEngine",
+    "info",
+    "--format",
+    "{{.OSType}}"
+  ],
+  "exitCode": 1,
+  "missingPipe": true,
+  "linux": false,
+  "ports": [
+    {
+      "port": 55431,
+      "listening": false,
+      "code": "ECONNREFUSED"
+    },
+    {
+      "port": 55432,
+      "listening": false,
+      "code": "ECONNREFUSED"
+    },
+    {
+      "port": 55433,
+      "listening": false,
+      "code": "ECONNREFUSED"
+    }
+  ],
+  "officialAuthLogins": 0,
+  "officialPostgrestCalls": 0,
+  "mainSqlApplications": 0,
+  "mainWrites": 0,
+  "repair": 0
+}

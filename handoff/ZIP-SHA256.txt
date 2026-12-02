@@ -1,0 +1,7 @@
+다온신타로 07판 · SHA-256
+
+daon-chatgpt-review-20261202-ui-ux-07.zip    7,759,542 bytes    717ce5d129114a2629f02aeb918e923b211ac0de09076bc1840fbcbd6516cd2e
+daon-source-recovery-20261201-windows.zip    11,924,231 bytes    a7b9c7a28ae189249bd75330d9c4c5933ee30370f0ea8a9776b240b9b749c9f6
+
+최종 소스 지문 453031f24152c39e2ea543a45aaf9c3ebe4e3b8b43f03d7c180afb4df44a118d
+두 ZIP 모두 별도 빈 디렉터리에 다시 풀어 대조했다. 크기·SHA-256 불일치 0건.

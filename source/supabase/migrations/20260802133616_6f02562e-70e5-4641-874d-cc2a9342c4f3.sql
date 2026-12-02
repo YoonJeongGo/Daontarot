@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.enforce_booking_price() FROM PUBLIC, anon, authenticated;

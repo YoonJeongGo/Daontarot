@@ -1,0 +1,226 @@
+{
+  "checkedAt": "2026-11-30T12:54:09.736Z",
+  "sourceFingerprint": "b7b6c64199b8c91e830a195b7d92dc0efa6104baa1afdf89a564862039cd1a59",
+  "scope": "표시 지문에서 정적 코드와 원장을 대조해 선정했던 3개 후보다. 아래 observed와 fileEvidence는 선정 당시의 소스와 줄 번호다. 후속 코드와 검사는 이번 최종 브리핑의 해당 원본 ID에서 확인한다.",
+  "basis": [
+    "docs/reference/REFERENCE_FEATURE_MATRIX.json",
+    "docs/reference/REFERENCE_WORK_CLASSIFICATION_2026-10-29.json",
+    "2026-11-30 부분 구현 전달 자료의 해당 기능별 이미 되는 일·완료 조건"
+  ],
+  "candidates": [
+    {
+      "id": "CM-0197-02",
+      "role": "관리자",
+      "action": "신청 A의 보완 문구 작성 중 신청 B를 열려다 취소하면 A의 입력으로 돌아가고, 실제 저장 후엔 대상 신청자의 공개 검토 이력 한 건만 재조회한다.",
+      "observed": "목록의 다른 신청 열기는 setSelected(application.id)를 즉시 실행한다. 상세는 ownerId:selected 키로 교체되며 검토 메모·상태는 AdminApplicationActions 로컬 state다. 신청자 편집기의 이탈 보호는 있지만 관리자 메모를 작성하거나 mutation 제출 중인 상세를 다른 행으로 바꾸는 방어가 없다. 심사 자체의 권한, revision과 요청 원장은 이미 있다.",
+      "localTests": [
+        "새 합성 제출 2건으로 A의 보완 메모 작성→B 선택 취소: 원래 신청/문구/커서 유지, 업무 쓰기 0.",
+        "이동 확인 뒤 B에 A 메모 미표시. 동일 계정 두 창의 revision 충돌시 A의 메모 유지.",
+        "A 메모 제출 중에는 다른 신청으로 바뀌지 않거나 처리 결과가 오직 A로 귀속되고 B의 읽기/쓰기와 섞이지 않는다. 저장 후 A 신청자와 관리자가 동일 상태·이력 한 건을 다시 읽는다.",
+        "재확인 중 입력을 가리고, 관리자 권한 상실·다른 계정 전환 시 초안 폐기."
+      ],
+      "existingTests": [
+        "src/components/counselor-onboarding.test.tsx",
+        "src/lib/onboarding.functions.test.ts",
+        "src/test/db/reference-onboarding.test.ts"
+      ],
+      "boundary": "기존 보완 요청/심사 업무의 초안 보호 하위조건. 운영 심사 기준·계약·인터뷰·촬영·정산·외부 발송은 별도.",
+      "classification": "B",
+      "sourceFeature": "onboarding.review",
+      "origin": {
+        "path": "신청서 > 확인 이후",
+        "button": "확인",
+        "observed": "미확인"
+      },
+      "currentCodeStatus": "PARTIAL",
+      "handoffContext": "공식 격리 환경에서 신청자와 관리자 양쪽의 같은 상태와 이력을 확인하고 실제 계약·인터뷰·촬영 등 승인 밖 운영 절차를 확정한다.",
+      "fileEvidence": [
+        {
+          "file": "src/components/counselor-onboarding.tsx",
+          "symbol": "AdminOnboardingWorkspace",
+          "line": 475,
+          "sha256": "f87bccdcebfec054e6bd11ee909eac5fa3577e764cb0069c6095be3de230db24"
+        },
+        {
+          "file": "src/components/counselor-onboarding.tsx",
+          "symbol": "AdminApplicationDetail",
+          "line": 576,
+          "sha256": "f87bccdcebfec054e6bd11ee909eac5fa3577e764cb0069c6095be3de230db24"
+        },
+        {
+          "file": "src/components/counselor-onboarding.tsx",
+          "symbol": "AdminApplicationActions",
+          "line": 651,
+          "sha256": "f87bccdcebfec054e6bd11ee909eac5fa3577e764cb0069c6095be3de230db24"
+        },
+        {
+          "file": "src/lib/onboarding.functions.ts",
+          "symbol": "reviewOnboardingFn",
+          "line": 117,
+          "sha256": "0aa1b1222830885a629b671b417dd1a47fff78bad741157fb417dcb525347c6e"
+        },
+        {
+          "file": "src/routes/admin_.onboarding.tsx",
+          "symbol": "Route",
+          "line": 3,
+          "sha256": "6bbca570217bde06f728660178732b2f7a4ddc4c1022e75fd07dde134bdaa0ec"
+        },
+        {
+          "file": "supabase/migrations/20261027100000_reference_onboarding.sql",
+          "symbol": "public.onboarding_review",
+          "line": 191,
+          "sha256": "72e71696be3115a252256e20f66509342da4cce7a8350ce13b7dcb7f95aa9cdd"
+        }
+      ]
+    },
+    {
+      "id": "CM-0081-01",
+      "role": "상담사",
+      "action": "기등록 휴가의 제목/기간을 고치는 도중 다른 창을 보고 돌아와도 미저장 변경을 유지하고, 오래된 일정은 재조회해 한 일정만 수정한다.",
+      "observed": "Manager는 useCommunityLoad(..., true, false, ...)로 브라우저 focus에 재조회한다. 갱신 중 data=null이면 {list.data && ...} 안의 AlertEditor가 사라지고, 다음 마운트에서 useState(value?.title/startsAt/endsAt)가 기존값으로 초기화된다. 기존 일정 선택/새 일정도 dirty나 pending 확인 없이 setEdit한다. 이미 있는 휴가 관리/게시/조회·저장 RPC는 재사용할 수 있다.",
+      "localTests": [
+        "담당 상담사 기존 휴가 A를 열어 제목·기간 수정, focus/재조회 지연 뒤에도 같은 계정의 초안 유지. 새 일정/다른 일정 전환 취소와 확인을 분리.",
+        "다른 창의 같은 일정 수정은 기존 revision으로 충돌을 표시, 새 값을 명시 수락하기 전 입력 보존. 성공 시 A만 1회 수정됐는지 관리자·상담사 재조회.",
+        "재조회로 권한 상실이 확인되면 초안 폐기, 미확정 동안 가림. 취소/단순 조회 시 슬롯·알림 쓰기 0."
+      ],
+      "existingTests": [
+        "src/components/counselor-subscriptions.test.tsx",
+        "src/test/db/counselor-subscriptions.test.ts"
+      ],
+      "boundary": "실제 공개 복귀일·휴가/전화/상품 정책 및 재알림 발송은 변경하지 않는다. 브라우저 시나리오는 후속 검사 계획이다.",
+      "classification": "A",
+      "sourceFeature": "counselor.vacation",
+      "origin": {
+        "path": "상담사 목록·상담사 상세",
+        "button": "휴가 복귀 예정일·복귀 알림",
+        "observed": "미확인"
+      },
+      "currentCodeStatus": "PARTIAL",
+      "handoffContext": "운영 공개 범위·정책을 확정하고 휴가 중/복귀 뒤 검색·카드·상세가 같은 상태인지 공식 격리 환경에서 대조한다.",
+      "fileEvidence": [
+        {
+          "file": "src/components/counselor-subscriptions.tsx",
+          "symbol": "Manager",
+          "line": 228,
+          "sha256": "32d400037cd1a409e64bb7ad007b533cc4a2fd3e8617aba257f270ff2d9b7610"
+        },
+        {
+          "file": "src/components/counselor-subscriptions.tsx",
+          "symbol": "AlertEditor",
+          "line": 295,
+          "sha256": "32d400037cd1a409e64bb7ad007b533cc4a2fd3e8617aba257f270ff2d9b7610"
+        },
+        {
+          "file": "src/components/counselor-subscriptions.tsx",
+          "symbol": "ManagedAlert",
+          "line": 418,
+          "sha256": "32d400037cd1a409e64bb7ad007b533cc4a2fd3e8617aba257f270ff2d9b7610"
+        },
+        {
+          "file": "src/lib/use-community-load.ts",
+          "symbol": "useCommunityLoad",
+          "line": 17,
+          "sha256": "b69dd750920c9f0b4a830e7ef1b240368ed061c39a8a16e660c65d2f4858cfe6"
+        },
+        {
+          "file": "supabase/migrations/20261029070000_reference_counselor_subscriptions.sql",
+          "symbol": "public.counselor_alert_save",
+          "line": 139,
+          "sha256": "13f671bebbb4e257e30370cfb7ac965bfdd368bbb4345f6bdb1b05d2e01aa7ef"
+        }
+      ]
+    },
+    {
+      "id": "CM-0053-02",
+      "role": "고객·비회원",
+      "action": "상담사 대표 후기에서 읽던 글을 전체 후기 목록에서도 찾아 이어 읽고 원래 상담사 소개로 돌아간다.",
+      "observed": "긴 본문의 <details> 펼침과 공개 답글은 이미 있다. 대표 후기에서 전체보기는 tarotistId/concern/mode/page=1만 전달한다. 선택한 공개 후기 ID나 기존 profileReturn은 전달하지 않으며 ReviewPreview에는 행으로 복귀할 요소 ID가 없다. 도움이 된 후기는 공감순인 반면 전체 목록은 다른 순서이므로 같은 글이 1페이지에 있다는 보장이 없다. 스타일 칩 경로에는 검증된 profileReturn이 이미 있다.",
+      "localTests": [
+        "연속 2페이지 이상의 공개 합성 후기 중 오래되고 도움이 된 후기 한 건을 펼침→그 글이 속한 허용 목록에서 실제 같은 공개 후기/답글 확인→상담사 소개 복귀.",
+        "필터·페이지·새로고침/뒤로에서 같은 공개 자료 유지. 그 사이 숨김·삭제·상담사 비공개 전환 시 존재나 비공개 본문이 노출되지 않는다.",
+        "전체보기만 고른 경우는 기존 최신 목록을 유지. 계정/예약 UUID·감춰진 리뷰를 링크로 공개하지 않는다."
+      ],
+      "existingTests": [
+        "src/components/review-library.test.tsx",
+        "src/lib/review-library.functions.test.ts",
+        "src/test/db/review-library-style.test.ts"
+      ],
+      "boundary": "원본에서 직접 관찰한 펼침과 전체보기, 내부 전달 자료의 같은 후기 연속 읽기 조건을 구분한다. 원본에서 관찰하지 않은 선택 후기 자동 이동을 경쟁사 동작으로 단정하지 않는다. 미수집 성별·상담방식이나 미승인 콘텐츠를 추가하지 않는다.",
+      "classification": "A",
+      "sourceFeature": "reviews.featured",
+      "origin": {
+        "path": "프로필 > 대표후기 TOP1",
+        "button": "더보기·전체보기",
+        "observed": "직접 확인"
+      },
+      "currentCodeStatus": "PARTIAL",
+      "handoffContext": "짧은/긴 후기, 답글 유무, 더보기·복귀를 확인한다. 성별이나 고민 질문 원문을 공개할 경우 별도 근거와 동의를 확보한다.",
+      "fileEvidence": [
+        {
+          "file": "src/components/tarotist-reviews.tsx",
+          "symbol": "PublicReviews",
+          "line": 179,
+          "sha256": "cd7fc08b67678d71c44853f7e3a59d8332efa9518c091f797a7247216c992dd6"
+        },
+        {
+          "file": "src/components/review-highlights.tsx",
+          "symbol": "ReviewPreview",
+          "line": 10,
+          "sha256": "fbbffc98eafd5dec54f46e29db7d3612e3186241d9ad8295058bbdb67f38e094"
+        },
+        {
+          "file": "src/components/review-highlights.tsx",
+          "symbol": "ReviewHighlights",
+          "line": 62,
+          "sha256": "fbbffc98eafd5dec54f46e29db7d3612e3186241d9ad8295058bbdb67f38e094"
+        },
+        {
+          "file": "src/routes/reviews.tsx",
+          "symbol": "Reviews",
+          "line": 20,
+          "sha256": "74cea8ac8a88b34f5a677d44aef2a7ce571a13634dc9494df1679a45330773f3"
+        },
+        {
+          "file": "src/components/review-library.tsx",
+          "symbol": "PublicReviewLibraryPage",
+          "line": 52,
+          "sha256": "7366234ca0b0ca73c372697ebd8a3a05c96ed1fb5a0d1042000150821feea839"
+        },
+        {
+          "file": "src/lib/review-library.functions.ts",
+          "symbol": "publicLibraryPage",
+          "line": 29,
+          "sha256": "ddfacc0e7b69a21ab3599ec50781f33528921893ffaf0075420e4f8e3a534ad9"
+        },
+        {
+          "file": "supabase/migrations/20261115010000_review_library_style_filter.sql",
+          "symbol": "public.list_review_library_v2",
+          "line": 6,
+          "sha256": "87904e777c9508bf7f2cd86bc722a4baa7a2b352dc35cc1483b0649203554785"
+        }
+      ]
+    }
+  ],
+  "recordType": "Historical mid-session discovery",
+  "currentDisposition": "여기서 제안한 세 작업은 같은 차수에 이어서 구현했다. 현재 남은 작업은 CODEX_NEXT_LOCAL_ACTIONS.md 및 remaining-by-role.md 참조.",
+  "currentReadback": [
+    {
+      "id": "CM-0197-02",
+      "implementedSelectedCondition": true,
+      "evidence": "admin-review-browser.json",
+      "originalWholeAccepted": false
+    },
+    {
+      "id": "CM-0081-01",
+      "implementedSelectedCondition": true,
+      "evidence": "vacation-draft-browser.json",
+      "originalWholeAccepted": false
+    },
+    {
+      "id": "CM-0053-02",
+      "implementedSelectedCondition": true,
+      "evidence": "featured-browser.json",
+      "originalWholeAccepted": false
+    }
+  ]
+}

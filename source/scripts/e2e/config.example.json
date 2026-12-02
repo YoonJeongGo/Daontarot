@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "syntheticOnly": true,
+  "allowLocalWrites": true,
+  "expectedProjectId": "local-your-isolated-project",
+  "expectedSystemIdentifier": "READ_FROM_YOUR_VERIFIED_LOCAL_DATABASE",
+  "targetFile": "ABSOLUTE_PRIVATE_PATH_OUTSIDE_SOURCE/approved-target.local.json",
+  "accountsFile": "ABSOLUTE_PRIVATE_PATH_OUTSIDE_SOURCE/synthetic-accounts.local-secret.json",
+  "fixtureFile": "ABSOLUTE_PRIVATE_PATH_OUTSIDE_SOURCE/synthetic-fixture-receipt.json",
+  "noteFixtureFile": "ABSOLUTE_PRIVATE_PATH_OUTSIDE_SOURCE/results/owned-upcoming-note-fixture.json",
+  "appLifecycleFile": "ABSOLUTE_PRIVATE_PATH_OUTSIDE_SOURCE/app-lifecycle.json",
+  "outputDirectory": "ABSOLUTE_PRIVATE_PATH_OUTSIDE_SOURCE/results",
+  "dockerExecutable": "ABSOLUTE_INSTALLED_DOCKER_CLI_PATH",
+  "dockerHost": "npipe:////./pipe/dockerDesktopLinuxEngine",
+  "browserExecutable": "ABSOLUTE_INSTALLED_CHROMIUM_PATH",
+  "expectedPublishedPorts": [55431, 55432, 55433]
+}

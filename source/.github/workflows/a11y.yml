@@ -1,0 +1,127 @@
+name: Accessibility (axe)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # 매일 00:00 UTC (KST 09:00) 실행
+    - cron: "0 0 * * *"
+    # 매주 월요일 00:00 UTC 실행 (주간 리포트용)
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry-run-metrics:
+        type: boolean
+        description: "Print aggregated webhook payload without sending (dry-run mode)"
+        default: false
+        required: false
+      log-webhook-response:
+        type: boolean
+        description: "Log webhook response status code and body for debugging"
+        default: false
+        required: false
+      dump-batch:
+        type: boolean
+        description: "Dump raw batch NDJSON contents during flush (diagnostics)"
+        default: false
+        required: false
+      reprocess-quarantine:
+        type: boolean
+        description: "Re-validate quarantined invalid lines and re-add valid ones to the batch before flushing"
+        default: false
+        required: false
+
+jobs:
+  axe:
+    name: jest-axe suites
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Need history so `a11y-changed` can diff against yesterday /
+          # last week's commit on scheduled runs.
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Restore a11y-changed selection cache
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache@v4
+        with:
+          path: .cache/a11y-changed
+          # Scope the cache to the branch (ref_name) so a matching change
+          # set on another branch cannot silently reuse this branch's
+          # selection decisions. The script also stamps every cache entry
+          # with branch + base SHA + head SHA and rejects mismatches on
+          # read, so a restore-key hit from a sibling scope is safe: bad
+          # entries are recomputed instead of trusted. The workflow file
+          # + script hash rotates on code changes, and `-week-${run_id}`
+          # rotates weekly so entries fall out of the actions cache (7d
+          # eviction) automatically; the script itself also prunes by
+          # age / max entries on write.
+          key: a11y-changed-${{ runner.os }}-${{ hashFiles('scripts/a11y-changed.mjs', '.github/workflows/a11y.yml') }}-branch-${{ github.ref_name }}-week-${{ github.run_id }}
+          restore-keys: |
+            a11y-changed-${{ runner.os }}-${{ hashFiles('scripts/a11y-changed.mjs', '.github/workflows/a11y.yml') }}-branch-${{ github.ref_name }}-week-
+            a11y-changed-${{ runner.os }}-${{ hashFiles('scripts/a11y-changed.mjs', '.github/workflows/a11y.yml') }}-branch-${{ github.ref_name }}-
+            a11y-changed-${{ runner.os }}-${{ hashFiles('scripts/a11y-changed.mjs', '.github/workflows/a11y.yml') }}-
+            a11y-changed-${{ runner.os }}-
+
+      - name: Run axe accessibility tests (full)
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+        run: bun run test:a11y
+
+      - name: Run axe accessibility tests (changed only)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        id: a11y_changed
+        env:
+          A11Y_CRON: ${{ github.event.schedule }}
+          # Persist outside node_modules so actions/cache can save/restore it
+          # across scheduled runs regardless of `bun install` behavior.
+          A11Y_CACHE_DIR: .cache/a11y-changed
+          # Auto-expire cache entries older than 14 days and keep at most
+          # 50 entries per runner. Prevents the restored cache from
+          # growing unbounded across weeks of scheduled runs.
+          A11Y_CACHE_MAX_AGE_DAYS: "14"
+          A11Y_CACHE_MAX_ENTRIES: "50"
+          # Optional: forward per-run cache metrics to an external dashboard
+          # for longitudinal monitoring outside GitHub Actions. Configure
+          # `A11Y_METRICS_WEBHOOK_URL` (and optionally
+          # `A11Y_METRICS_WEBHOOK_TOKEN`) as repository secrets. Missing
+          # secrets are a no-op — the script just skips the POST.
+          A11Y_METRICS_WEBHOOK_URL: ${{ secrets.A11Y_METRICS_WEBHOOK_URL }}
+          A11Y_METRICS_WEBHOOK_TOKEN: ${{ secrets.A11Y_METRICS_WEBHOOK_TOKEN }}
+          # Batch per-invocation metrics into a single NDJSON file and
+          # POST them as ONE aggregated request in the flush step below.
+          # Avoids N webhook calls when the workflow performs multiple
+          # cache checks in the same run.
+          A11Y_METRICS_BATCH_FILE: .cache/a11y-changed/_metrics-batch.ndjson
+          # Set to 1 to log the webhook response status code and body
+          # (truncated to 4 KB by default) after sending. Useful for
+          # diagnosing endpoint failures without changing the script.
+          A11Y_METRICS_WEBHOOK_LOG_RESPONSE: ${{ inputs.log-webhook-response && '1' || '0' }}
+        run: bun run test:a11y:changed
+
+      - name: Flush batched a11y-changed metrics
+        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && always()
+        env:
+          A11Y_CACHE_DIR: .cache/a11y-changed
+          A11Y_METRICS_BATCH_FILE: .cache/a11y-changed/_metrics-batch.ndjson
+          A11Y_METRICS_WEBHOOK_URL: ${{ secrets.A11Y_METRICS_WEBHOOK_URL }}
+          A11Y_METRICS_WEBHOOK_TOKEN: ${{ secrets.A11Y_METRICS_WEBHOOK_TOKEN }}
+          # Set to 1 to print the aggregated webhook payload and batch hit-rate
+          # stats to the workflow logs without actually sending the request.
+          A11Y_METRICS_DRY_RUN: ${{ inputs.dry-run-metrics && '1' || '0' }}
+          # Set to 1 to log the webhook response status code and body
+          # (truncated to 4 KB by default) after sending.
+          A11Y_METRICS_WEBHOOK_LOG_RESPONSE: ${{ inputs.log-webhook-response && '1' || '0' }}
+          # Set to 1 to print the raw batched NDJSON lines before aggregating.
+          A11Y_METRICS_DUMP_BATCH: ${{ inputs.dump-batch && '1' || '0' }}
+          # Set to 1 to re-process the quarantine NDJSON before aggregating.
+          A11Y_METRICS_REPROCESS_QUARANTINE: ${{ inputs.reprocess-quarantine && '1' || '0' }}
+        run: node scripts/a11y-changed.mjs --flush-metrics ${{ inputs.dry-run-metrics && '--dry-run' || '' }} ${{ inputs.dump-batch && '--dump-batch' || '' }} ${{ inputs.reprocess-quarantine && '--reprocess-quarantine' || '' }}

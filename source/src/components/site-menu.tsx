@@ -1,0 +1,147 @@
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { Menu } from "lucide-react";
+import { Button } from "./ui/button";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "./ui/sheet";
+
+const mainLinks = {
+  counselors: { to: "/counselors", label: "상담사 찾기" },
+  messages: { to: "/messages", label: "문의 채팅" },
+  community: { to: "/community", label: "커뮤니티" },
+  questions: { to: "/questions", label: "고민 Q&A" },
+  tarot: { to: "/tarot", label: "AI 타로" },
+  support: { to: "/support", label: "고객센터" },
+} as const;
+
+export function DesktopSiteLinks() {
+  return (
+    <nav aria-label="주 메뉴" className="hidden xl:flex items-center gap-1">
+      {Object.values(mainLinks).map((item) => (
+        <Link
+          key={item.to}
+          to={item.to}
+          className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground hover:text-gold whitespace-nowrap"
+          activeProps={{ className: "text-gold" }}
+        >
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+const sections = [
+  {
+    title: "상담과 예약",
+    links: [
+      mainLinks.counselors,
+      { to: "/consult", label: "타로 예약" },
+      mainLinks.messages,
+      { to: "/audio-notes", label: "음성 노트" },
+      { to: "/reviews", label: "후기" },
+      { to: "/news", label: "소식" },
+    ],
+  },
+  {
+    title: "둘러보기",
+    links: [
+      { to: "/search", label: "통합검색" },
+      mainLinks.community,
+      mainLinks.questions,
+      mainLinks.tarot,
+      { to: "/play", label: "다온 놀이터" },
+      { to: "/videos", label: "영상" },
+    ],
+  },
+  {
+    title: "내 메뉴와 혜택",
+    links: [
+      { to: "/mypage", label: "마이페이지" },
+      { to: "/benefits", label: "출석·혜택" },
+      { to: "/benefits", search: { view: "coupons" }, label: "쿠폰함" },
+      { to: "/trial-deals", label: "특가" },
+      { to: "/events", label: "이벤트" },
+    ],
+  },
+  {
+    title: "이용 안내",
+    links: [
+      mainLinks.support,
+      { to: "/pricing", label: "요금제" },
+      { to: "/counselor-apply", label: "상담사 입점 신청" },
+      { to: "/staff-login", label: "상담사·운영자 로그인" },
+    ],
+  },
+] as const;
+
+export function SiteMenu({
+  signedIn,
+  signingOut,
+  onSignOut,
+}: {
+  signedIn: boolean;
+  signingOut: boolean;
+  onSignOut: () => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <button
+          className="grid size-11 place-items-center rounded-lg text-foreground hover:bg-accent"
+          aria-label="전체 메뉴"
+        >
+          <Menu aria-hidden="true" />
+        </button>
+      </SheetTrigger>
+      <SheetContent
+        side="right"
+        closeLabel="전체 메뉴 닫기"
+        aria-describedby={undefined}
+        className="z-[60] h-dvh w-full max-w-sm overflow-y-auto overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]"
+      >
+        <SheetTitle className="mb-4 text-left font-display text-2xl">전체 메뉴</SheetTitle>
+        <nav aria-label="펼친 메뉴" className="space-y-5">
+          {sections.map((group) => (
+            <section key={group.title}>
+              <h3 className="mb-1 border-b border-border pb-2 text-sm font-semibold text-gold">
+                {group.title}
+              </h3>
+              <div className="grid grid-cols-2 gap-x-2">
+                {group.links.map((item) => (
+                  <Link
+                    key={item.label}
+                    to={item.to}
+                    search={"search" in item ? item.search : undefined}
+                    onClick={() => setOpen(false)}
+                    className="flex min-h-11 items-center rounded-md px-2 text-sm hover:bg-accent"
+                    activeProps={{ className: "text-gold" }}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+            </section>
+          ))}
+          {signedIn ? (
+            <Button
+              variant="outline"
+              disabled={signingOut}
+              onClick={async () => {
+                if (await onSignOut()) setOpen(false);
+              }}
+            >
+              로그아웃
+            </Button>
+          ) : (
+            <Button variant="gold" asChild>
+              <Link to="/login" onClick={() => setOpen(false)}>
+                로그인
+              </Link>
+            </Button>
+          )}
+        </nav>
+      </SheetContent>
+    </Sheet>
+  );
+}

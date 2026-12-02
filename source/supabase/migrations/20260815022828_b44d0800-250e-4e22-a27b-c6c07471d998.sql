@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.log_config_fallback_alert_status() FROM PUBLIC, anon, authenticated;

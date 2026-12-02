@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /ops
+Disallow: /mypage
+Disallow: /checkout
+
+Sitemap: https://daon-tarot-guide.lovable.app/sitemap.xml

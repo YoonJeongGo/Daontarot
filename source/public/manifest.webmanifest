@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "다온신타로",
+  "short_name": "다온신타로",
+  "lang": "ko",
+  "description": "상담사를 찾고 나의 예약과 문의를 관리하세요.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#06152b",
+  "theme_color": "#06152b",
+  "icons": [
+    { "src": "/app-icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "/app-icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1792226837034,
+      "tag": "0000_migration",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792228207592,
+      "tag": "0001_lock_down_security_definer_function_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792239628381,
+      "tag": "0002_minimize_guarded_rpc_execution",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1792239712863,
+      "tag": "0003_assert_guarded_rpc_permissions",
+      "breakpoints": true
+    }
+  ]
+}

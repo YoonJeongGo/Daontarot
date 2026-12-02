@@ -1,0 +1,108 @@
+name: Security Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'drizzle/migrations/**'
+      - 'scripts/verify-security.*'
+      - 'scripts/verify-schema.*'
+      - 'scripts/verify-admin-rpc-permissions.sql'
+      - 'scripts/security-verify-retry.sh'
+      - 'src/test/security-verify-retry.test.ts'
+      - 'scripts/notify-security.sh'
+      - '.github/workflows/security-verify.yml'
+  workflow_dispatch:
+
+env:
+  MAX_ATTEMPTS: "3"
+  RETRY_DELAY_SECONDS: "10"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install psql
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client jq
+
+      - name: Run security verification
+        id: verify
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SCHEMA_DIFF_ARTIFACT_DIR: ${{ runner.temp }}/schema-diff
+        run: bash scripts/security-verify-retry.sh
+
+      - name: Upload schema diff artifact
+        if: always()
+        id: upload_schema_diff
+        uses: actions/upload-artifact@v4
+        with:
+          name: schema-diff
+          path: ${{ runner.temp }}/schema-diff
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Annotate run with schema diff artifact link
+        if: always() && steps.upload_schema_diff.outputs.artifact-url != ''
+        run: |
+          echo "Schema diff artifact URL: ${{ steps.upload_schema_diff.outputs.artifact-url }}"
+          echo "::notice title=Schema diff artifact::${{ steps.upload_schema_diff.outputs.artifact-url }}"
+          {
+            echo "### Schema diff artifact"
+            echo ""
+            echo "[Download \`schema-diff\`](${{ steps.upload_schema_diff.outputs.artifact-url }})"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build notification payload
+        if: always() && (steps.verify.outputs.status == 'failed' || steps.verify.outputs.status == 'recovered')
+        id: notify
+        env:
+          STATUS: ${{ steps.verify.outputs.status }}
+          ATTEMPTS: ${{ steps.verify.outputs.attempts }}
+          LOG_FILE: /tmp/verify-output.log
+        run: bash scripts/notify-security.sh > /dev/null
+
+      - name: Comment on PR
+        if: always() && steps.notify.outputs.body_short != '' && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = `${{ steps.notify.outputs.body_short }}`;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Notify Slack
+        if: always() && steps.notify.outputs.payload != '' && env.SLACK_WEBHOOK_URL != ''
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          PAYLOAD: ${{ steps.notify.outputs.payload }}
+        run: |
+          slack=$(echo "$PAYLOAD" | jq '{text: .text, blocks: [
+            {type: "section", text: {type: "mrkdwn", text: .body_short}}
+          ]}')
+          curl -sS -X POST -H 'Content-Type: application/json' \
+            --data "$slack" "$SLACK_WEBHOOK_URL"
+
+      - name: Notify generic webhook
+        if: always() && steps.notify.outputs.payload != '' && env.SECURITY_ALERT_WEBHOOK_URL != ''
+        env:
+          SECURITY_ALERT_WEBHOOK_URL: ${{ secrets.SECURITY_ALERT_WEBHOOK_URL }}
+          PAYLOAD: ${{ steps.notify.outputs.payload }}
+        run: |
+          curl -sS -X POST -H 'Content-Type: application/json' \
+            --data "$PAYLOAD" "$SECURITY_ALERT_WEBHOOK_URL"

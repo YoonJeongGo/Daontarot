@@ -1,0 +1,32 @@
+name: node-matrix (a11y metrics)
+
+on:
+  push:
+    paths:
+      - "scripts/a11y-changed.mjs"
+      - "src/test/a11y-quarantine-metrics-*.test.ts"
+      - "scripts/test-node-matrix.sh"
+      - ".github/workflows/node-matrix.yml"
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+jobs:
+  timing-and-file-writes:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Clock-drift + concurrency tests
+        run: bash scripts/test-node-matrix.sh "$(which node)"

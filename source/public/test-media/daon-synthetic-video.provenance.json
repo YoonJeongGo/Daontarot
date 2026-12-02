@@ -1,0 +1,18 @@
+{
+  "status": "CREATED",
+  "generatedAt": "2026-10-29T03:50:11.550Z",
+  "file": "public/test-media/daon-synthetic-video.webm",
+  "bytes": 331222,
+  "sha256": "8e877798a4fb35e0cf723a3790987f3e5ae0cd52c2bbae50e9ffb5eb18b041e2",
+  "mime": "video/webm;codecs=vp8",
+  "generatedSeconds": 12,
+  "audio": false,
+  "provenance": "Original programmatically drawn shapes, labels and timer; no external media or third-party content",
+  "permittedUse": "Project playback/resume integration testing only",
+  "externalCalls": 0,
+  "captureSha256": "65e1518c62a71f8662b1c46da39d9f955bace83caf413ff5168caf7e4412c227",
+  "captureBytes": 331081,
+  "durationMilliseconds": 11817,
+  "seekableRemux": "Existing FFmpeg, video stream copy; no new install or external media",
+  "finalizedAt": "2026-10-29T03:53:37.188Z"
+}

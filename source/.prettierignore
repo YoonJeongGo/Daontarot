@@ -1,0 +1,12 @@
+node_modules
+dist
+.output
+.vinxi
+pnpm-lock.yaml
+package-lock.json
+routeTree.gen.ts
+src/integrations/supabase
+src/routes/mcp.ts
+src/routes/[[]*.mcp[]]
+src/routes/[[]*.well-known[]]/oauth-protected-resource.ts
+docs/archive/package-lock.pre-bun-2026-10-25.json

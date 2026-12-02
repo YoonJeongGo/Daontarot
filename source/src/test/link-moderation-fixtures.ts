@@ -1,0 +1,47 @@
+import type { HiddenLink, LinkAdminReport } from "@/lib/link-moderation";
+export const linkIds = {
+  actor: "11111111-1111-4111-8111-111111111111",
+  counselor: "22222222-2222-4222-8222-222222222222",
+  link: "33333333-3333-4333-8333-333333333333",
+  report: "44444444-4444-4444-8444-444444444444",
+  request: "55555555-5555-4555-8555-555555555555",
+  other: "66666666-6666-4666-8666-666666666666",
+  audit: "77777777-7777-4777-8777-777777777777",
+};
+export const linkReportFixture = (): LinkAdminReport => ({
+  id: linkIds.report,
+  linkId: linkIds.link,
+  counselorId: linkIds.counselor,
+  linkRevision: 2,
+  label: "신고 당시 글",
+  url: "https://example.invalid/old",
+  reason: "privacy",
+  detail: "합성 신고 내용입니다",
+  status: "open",
+  resolution: null,
+  revision: 0,
+  createdAt: "2026-11-03T00:00:00Z",
+  updatedAt: "2026-11-03T00:00:00Z",
+  counselorName: "합성 상담사",
+  current: {
+    id: linkIds.link,
+    revision: 3,
+    label: "현재 글",
+    url: "https://example.invalid/current",
+    deleted: false,
+    hidden: false,
+    moderationRevision: 0,
+    counselorActive: true,
+  },
+  audit: [],
+  auditTotal: 0,
+});
+export const hiddenLinkFixture = (): HiddenLink => ({
+  ...linkReportFixture().current,
+  hidden: true,
+  moderationRevision: 1,
+  counselorId: linkIds.counselor,
+  counselorName: "합성 상담사",
+  audit: [],
+  auditTotal: 0,
+});

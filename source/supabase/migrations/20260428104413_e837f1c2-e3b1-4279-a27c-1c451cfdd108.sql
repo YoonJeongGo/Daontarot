@@ -1,0 +1,1 @@
+ALTER TYPE public.booking_status ADD VALUE IF NOT EXISTS 'pending_payment' BEFORE 'confirmed';

@@ -1,0 +1,23 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "다온신타로 실행",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}",
+      "program": "${workspaceFolder}/node_modules/vite/bin/vite.js",
+      "args": ["dev", "--host", "127.0.0.1", "--port", "5181", "--strictPort", "--open", "/"],
+      "env": { "WRANGLER_SEND_METRICS": "false" },
+      "windows": {
+        "runtimeExecutable": "node",
+        "env": {
+          "PATH": "${workspaceFolder}/../.local/node-v24.22.3;${env:PATH}",
+          "WRANGLER_SEND_METRICS": "false"
+        }
+      },
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"]
+    }
+  ]
+}

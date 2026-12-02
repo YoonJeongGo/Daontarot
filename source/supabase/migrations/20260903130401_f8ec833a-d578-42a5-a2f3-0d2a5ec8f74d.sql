@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.emit_ops_dashboard_event() FROM PUBLIC, anon, authenticated;

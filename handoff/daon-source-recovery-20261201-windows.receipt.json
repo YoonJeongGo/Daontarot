@@ -1,0 +1,16 @@
+{
+  "allowlistedSourceFilesVerified": 1361,
+  "archiveBytes": 11924231,
+  "archiveEntriesVerified": 1365,
+  "archiveEntrySetMismatchCount": 0,
+  "archiveFile": "daon-source-recovery-20261201-windows.zip",
+  "archiveSha256": "a7b9c7a28ae189249bd75330d9c4c5933ee30370f0ea8a9776b240b9b749c9f6",
+  "duplicateZipNames": 0,
+  "extractedSourceFingerprint": "453031f24152c39e2ea543a45aaf9c3ebe4e3b8b43f03d7c180afb4df44a118d",
+  "extractedSourceSizeHashMismatchCount": 0,
+  "liveSourceByteMismatchCount": 0,
+  "sourceFingerprint": "453031f24152c39e2ea543a45aaf9c3ebe4e3b8b43f03d7c180afb4df44a118d",
+  "unresolvedPrivacyScanCandidates": 0,
+  "verification": "빈 임시 폴더에 실제 압축을 풀어 파일별 크기·해시, 현재 작업본 바이트 및 제품 지문과 대조.",
+  "verifiedAtKst": "2026-12-02T11:37:44+09:00"
+}

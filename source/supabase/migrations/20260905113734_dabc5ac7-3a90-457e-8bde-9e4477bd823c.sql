@@ -1,0 +1,2 @@
+-- Historical account-specific role seeds omitted from the shared snapshot.
+-- Provision approved accounts and roles separately after reviewing migrations.

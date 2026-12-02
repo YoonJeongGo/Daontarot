@@ -1,0 +1,67 @@
+name: concurrency tests
+
+on:
+  push:
+    paths:
+      - "src/server/cleanup-alert*.ts"
+      - "src/lib/cleanup-alert.functions.ts"
+      - "src/lib/cleanup-alert.types.ts"
+      - "scripts/a11y-changed.mjs"
+      - "src/test/a11y-quarantine-metrics-concurrency.test.ts"
+      - "src/server/cleanup-alert-log*.ts"
+      - ".github/workflows/concurrency-tests.yml"
+  pull_request:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  concurrency:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Concurrency suites (alert claim + metrics file writes)
+        id: run
+        run: |
+          set -o pipefail
+          mkdir -p test-logs
+          node node_modules/vitest/vitest.mjs run src/server/cleanup-alert.test.ts src/test/a11y-quarantine-metrics-concurrency.test.ts --reporter=verbose 2>&1 | tee test-logs/concurrency-node${{ matrix.node }}.log
+
+      - name: Surface structured cleanup-alert logs on failure
+        if: failure()
+        run: |
+          echo "::group::cleanup_alert_email structured logs"
+          grep -a "cleanup_alert_email" test-logs/*.log || echo "(no structured logs captured)"
+          echo "::endgroup::"
+          echo "::group::full test output"
+          cat test-logs/*.log
+          echo "::endgroup::"
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: concurrency-logs-node${{ matrix.node }}
+          path: test-logs/
+
+      - name: Zod log validation performance budget
+        run: node node_modules/vitest/vitest.mjs run src/server/cleanup-alert-log-perf.test.ts --reporter=verbose
+
+      - name: Repeat alert-claim suite (flake detection)
+        run: |
+          for i in 1 2 3 4 5; do
+            echo "--- repeat run $i ---"
+            node node_modules/vitest/vitest.mjs run src/server/cleanup-alert.test.ts || exit 1
+          done
