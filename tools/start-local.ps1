@@ -55,6 +55,8 @@ try {
         $env:PATH = (Split-Path -Parent $node) + ';' + (Split-Path -Parent $bun) + ';' + $env:PATH
         $env:WRANGLER_SEND_METRICS = 'false'
         $env:BUN_INSTALL_CACHE_DIR = Join-Path $local 'bun-cache'
+        $env:BUN_TMPDIR = Join-Path $local 'bun-tmp'
+        [void][IO.Directory]::CreateDirectory($env:BUN_TMPDIR)
         if ((& $node --version) -ne 'v24.22.3' -or (& $bun --version) -ne '1.4.4') { throw 'The pinned tools could not run on this PC.' }
         Set-Location -LiteralPath $source
         $pkg=Get-Content -LiteralPath 'package.json' -Encoding UTF8 -Raw | ConvertFrom-Json
