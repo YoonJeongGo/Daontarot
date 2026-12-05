@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { StrictMode, type ReactNode } from "react";
 import { defaultParseSearch } from "@tanstack/router-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -770,6 +771,107 @@ describe("counselor detail", () => {
 });
 
 describe("public catalog URL and search flows", () => {
+  it("keeps a guest comparison across pages, limits the selection to three, and allows removal", async () => {
+    mocks.user = null;
+    const cards = ["가 상담사", "나 상담사", "다 상담사", "라 상담사"].map((name, index) => ({
+      ...profile,
+      id: `20000000-0000-4000-8000-00000000000${index + 1}`,
+      name,
+    }));
+    mocks.list.mockImplementation(async ({ data }: { data: CatalogQuery }) => ({
+      items: data.page === 2 ? cards.slice(2) : cards.slice(0, 2),
+      total: cards.length,
+      page: data.page,
+      size: 2,
+      regions: [],
+      concerns: [],
+    }));
+    const { rerender } = render(<CounselorsPage />);
+    const first = await screen.findByRole("button", { name: "가 상담사 비교 선택" });
+    fireEvent.click(first);
+    expect(first).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "비교하기" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "나 상담사 비교 선택" }));
+    fireEvent.click(screen.getByRole("button", { name: "다음 페이지" }));
+    expect(mocks.navigate).toHaveBeenLastCalledWith({
+      to: "/counselors",
+      search: expect.objectContaining({ page: 2 }),
+    });
+    mocks.search = normalizeCatalogSearch({ page: 2 });
+    rerender(<CounselorsPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "다 상담사 비교 선택" }));
+    const fourth = screen.getByRole("button", { name: "라 상담사 비교 선택" });
+    expect(fourth).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "가 상담사 비교 선택 해제" }));
+    expect(fourth).toBeEnabled();
+    fireEvent.click(fourth);
+    const requests = mocks.list.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "비교하기" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "선생님 비교" }));
+    expect(dialog.getAllByRole("columnheader").map((heading) => heading.textContent)).toEqual([
+      "비교 항목",
+      "나 상담사",
+      "다 상담사",
+      "라 상담사",
+    ]);
+    expect(mocks.list).toHaveBeenCalledTimes(requests);
+    expect(mocks.profile).not.toHaveBeenCalled();
+    expect(mocks.library).not.toHaveBeenCalled();
+  });
+
+  it("compares public fields for a member and restores keyboard focus after closing and clearing", async () => {
+    const user = userEvent.setup();
+    const other = {
+      ...profile,
+      id: "20000000-0000-4000-8000-000000000002",
+      name: "둘째 상담사",
+      region: "",
+      methods: [],
+      price30min: 0,
+      noteSupport: true,
+      averageRating: 4.7,
+      reviewCount: 17,
+    };
+    mocks.list.mockResolvedValue({
+      items: [profile, other],
+      total: 2,
+      page: 1,
+      size: 12,
+      regions: ["서울"],
+      concerns: ["진로"],
+    });
+    render(<CounselorsPage />);
+    const first = await screen.findByRole("button", { name: `${profile.name} 비교 선택` });
+    first.focus();
+    await user.keyboard(" ");
+    expect(first).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: `${other.name} 비교 선택` }));
+    const compare = screen.getByRole("button", { name: "비교하기" });
+    compare.focus();
+    await user.keyboard("{Enter}");
+    const dialog = within(await screen.findByRole("dialog", { name: "선생님 비교" }));
+    expect(dialog.getByRole("heading", { name: "선생님 비교" })).toHaveFocus();
+    expect(dialog.getByText("서울")).toBeVisible();
+    expect(dialog.getByText("30,000원")).toBeVisible();
+    expect(dialog.getByText("공개 가격 정보 없음")).toBeVisible();
+    expect(dialog.getByText("4.7 / 5")).toBeVisible();
+    expect(dialog.getByText("17개")).toBeVisible();
+    expect(dialog.getByText("지원")).toBeVisible();
+    expect(dialog.getByText("공개 지원 정보 없음")).toBeVisible();
+    expect(dialog.getByRole("link", { name: other.name })).toHaveAttribute(
+      "href",
+      expect.stringContaining(`/counselors/${other.id}`),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(compare).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "전체 해제" }));
+    const selection = within(screen.getByRole("region", { name: "상담사 비교" }));
+    expect(selection.getByRole("status")).toHaveFocus();
+    expect(selection.queryByRole("button")).not.toBeInTheDocument();
+    expect(first).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("returns a unified search detail to its original filters, page and result position", async () => {
     mocks.user = null;
     mocks.search = {

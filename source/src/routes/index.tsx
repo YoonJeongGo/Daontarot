@@ -9,6 +9,7 @@ import { HOME_RANKINGS_ANCHOR } from "@/lib/community-types";
 import { restoreHomeRankingFocus } from "@/lib/home-ranking-focus";
 import { CounselorLibrary } from "@/components/counselor-library";
 import { ReviewHighlights } from "@/components/review-highlights";
+import { TodayTarotCard } from "@/components/today-tarot-card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import heroImage from "@/assets/hero-tarot.jpg";
@@ -80,9 +81,15 @@ const bookingSteps = [
 export function HomePage() {
   return (
     <div className="min-h-screen flex flex-col">
+      <a
+        href="#home-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:font-medium focus:text-primary-foreground focus:outline-2 focus:outline-offset-2 focus:outline-gold"
+      >
+        본문 바로가기
+      </a>
       <SiteHeader />
 
-      <main>
+      <main id="home-main" tabIndex={-1} className="scroll-mt-20">
         {/* Hero */}
         <section className="relative starfield overflow-hidden">
           <div className="absolute inset-0 bg-cosmic" />
@@ -318,26 +325,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* CTA */}
-        <section className="container mx-auto px-4 py-20">
-          <div className="relative overflow-hidden rounded-3xl border border-gold/30 bg-mystic p-10 md:p-16 text-center starfield">
-            <div className="absolute inset-0 bg-gradient-to-br from-primary/30 via-transparent to-gold/10" />
-            <div className="relative">
-              <Sparkles className="h-10 w-10 text-gold mx-auto mb-4" />
-              <h2 className="font-display text-3xl md:text-5xl font-semibold mb-4">
-                오늘의 카드를 뽑아보세요
-              </h2>
-              <p className="text-muted-foreground mb-8 max-w-lg mx-auto">
-                로그인 후 질문을 입력하고 카드의 메시지를 확인해보세요.
-              </p>
-              <Button variant="hero" size="xl" asChild>
-                <Link to="/tarot">
-                  AI 타로 시작하기 <ArrowRight className="h-5 w-5" />
-                </Link>
-              </Button>
-            </div>
-          </div>
-        </section>
+        <TodayTarotCard />
       </main>
       <SiteFooter />
     </div>

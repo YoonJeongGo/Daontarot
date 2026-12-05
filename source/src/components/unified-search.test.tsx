@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchFilters, SearchResult } from "@/lib/unified-search";
+import { publicServerFnFetch } from "@/integrations/supabase/public-server-fn-fetch";
 import type { ReactNode } from "react";
 const mocks = vi.hoisted(() => ({
   user: { id: "owner-a" } as { id: string } | null,
@@ -8,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   signed: vi.fn(),
   catalog: vi.fn(),
   popular: vi.fn(),
+  authLoading: false,
   authError: null as string | null,
   retry: vi.fn(),
 }));
@@ -42,7 +44,7 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({
     user: mocks.user,
-    loading: false,
+    loading: mocks.authLoading,
     error: mocks.authError,
     retryConnection: mocks.retry,
   }),
@@ -82,6 +84,7 @@ const result: SearchResult = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.user = { id: "owner-a" };
+  mocks.authLoading = false;
   mocks.authError = null;
   mocks.popular.mockResolvedValue({ days: 7, minimumMembers: 5, items: [] });
   mocks.catalog.mockResolvedValue({
@@ -99,6 +102,51 @@ beforeEach(() => {
   });
 });
 describe("unified search user flow", () => {
+  it("searches publicly while checking the account and preserves the input and focus on sign-in", async () => {
+    mocks.authLoading = true;
+    const onFilter = vi.fn();
+    const view = render(<UnifiedSearchPage filters={filters} onFilter={onFilter} />);
+    const input = screen.getByRole("searchbox", { name: "통합 검색어" });
+    input.focus();
+    fireEvent.change(input, { target: { value: "입력 중 검색어" } });
+    fireEvent.click(screen.getByRole("button", { name: "검색" }));
+    expect(onFilter).toHaveBeenCalledWith({ ...filters, query: "입력 중 검색어" });
+    expect(screen.getByRole("link", { name: "인기 선생님 순위 보기" })).toBeVisible();
+    expect(screen.queryByText("내가 상담한 선생님")).not.toBeInTheDocument();
+    await screen.findByText("검색 결과가 없어요.");
+    expect(mocks.pub).toHaveBeenCalledWith({ data: filters, fetch: publicServerFnFetch });
+    expect(mocks.catalog).toHaveBeenCalledWith({ data: { size: 1 }, fetch: publicServerFnFetch });
+    expect(mocks.signed).not.toHaveBeenCalled();
+
+    mocks.authLoading = false;
+    view.rerender(<UnifiedSearchPage filters={filters} onFilter={onFilter} />);
+    expect(screen.getByRole("searchbox")).toBe(input);
+    expect(input).toHaveValue("입력 중 검색어");
+    expect(input).toHaveFocus();
+    expect(screen.getByRole("checkbox", { name: "내가 상담한 선생님" })).toBeEnabled();
+    await screen.findByRole("link", { name: "나의 비공개 질문" });
+    expect(mocks.signed).toHaveBeenCalledWith({ data: filters });
+  });
+  it("waits for a verified account before loading a personal-filter link", async () => {
+    mocks.authLoading = true;
+    const personal = { ...filters, consulted: true as const };
+    const onFilter = vi.fn();
+    const view = render(<UnifiedSearchPage filters={personal} onFilter={onFilter} />);
+    expect(screen.getByRole("searchbox")).toBeEnabled();
+    expect(screen.getByText("내 상담 이력을 확인하고 있어요.")).toBeVisible();
+    expect(screen.queryByRole("link", { name: "로그인" })).not.toBeInTheDocument();
+    await screen.findByRole("link", { name: "진로" });
+    expect(mocks.pub).not.toHaveBeenCalled();
+    expect(mocks.signed).not.toHaveBeenCalled();
+
+    mocks.authLoading = false;
+    mocks.signed.mockResolvedValue({ ...result, actorId: "owner-a" });
+    view.rerender(<UnifiedSearchPage filters={personal} onFilter={onFilter} />);
+    expect(screen.getByRole("checkbox", { name: "내가 상담한 선생님" })).toBeChecked();
+    await screen.findByRole("link", { name: "나의 비공개 질문" });
+    expect(mocks.signed).toHaveBeenCalledWith({ data: personal });
+    expect(mocks.pub).not.toHaveBeenCalled();
+  });
   it("opens the public counselor rankings from search with no query or personal history", async () => {
     mocks.user = null;
     render(<UnifiedSearchPage filters={{ query: "", group: "all", page: 1 }} onFilter={vi.fn()} />);
@@ -286,7 +334,7 @@ describe("unified search user flow", () => {
     view.rerender(<UnifiedSearchPage filters={initial} onFilter={onFilter} />);
     await waitFor(() => expect(screen.getByRole("searchbox")).toHaveValue("이전 검색"));
     expect(mocks.signed).toHaveBeenLastCalledWith({ data: initial });
-    expect(mocks.popular.mock.calls.every((args) => args.length === 0)).toBe(true);
+    expect(mocks.popular).toHaveBeenCalledWith({ fetch: publicServerFnFetch });
   });
   it("keeps normal search working during a public popularity failure and retries independently", async () => {
     mocks.user = null;
@@ -440,7 +488,7 @@ describe("unified search user flow", () => {
     expect(screen.getByRole("checkbox", { name: "상담노트 지원" })).toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name: "상담노트 지원" }));
     expect(onFilter).toHaveBeenLastCalledWith({ ...initial, group: "counselors", page: 1 });
-    expect(mocks.pub).toHaveBeenLastCalledWith({ data: next });
+    expect(mocks.pub).toHaveBeenLastCalledWith({ data: next, fetch: publicServerFnFetch });
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
     expect(onFilter).toHaveBeenLastCalledWith({ ...next, page: 3 });
     fireEvent.click(screen.getByRole("button", { name: "조건 초기화" }));
@@ -469,7 +517,7 @@ describe("unified search user flow", () => {
     render(<UnifiedSearchPage filters={data} onFilter={vi.fn()} />);
     await screen.findByText("이 페이지에는 결과가 없어요.");
     expect(screen.getByRole("combobox", { name: "고민 주제" })).toHaveValue("없는 주제");
-    expect(mocks.pub).toHaveBeenCalledWith({ data });
+    expect(mocks.pub).toHaveBeenCalledWith({ data, fetch: publicServerFnFetch });
     expect(screen.queryByText("검색 결과가 없어요.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "이전" })).toBeEnabled();
   });
@@ -492,8 +540,10 @@ describe("unified search user flow", () => {
     );
     const view = render(<UnifiedSearchPage filters={filters} onFilter={vi.fn()} />);
     await waitFor(() => expect(mocks.signed).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "비공개 검색 초안" } });
     mocks.user = null;
     view.rerender(<UnifiedSearchPage filters={filters} onFilter={vi.fn()} />);
+    expect(screen.getByRole("searchbox")).toHaveValue(filters.query);
     await screen.findByText("검색 결과가 없어요.");
     await act(async () => finish(result));
     expect(screen.queryByText("비공개 요약")).not.toBeInTheDocument();

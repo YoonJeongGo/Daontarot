@@ -1,5 +1,6 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { supabase } from "./client";
+import { publicServerFnFetch } from "./public-server-fn-fetch";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@/lib/request-feedback";
 
 function rejectFailedResponse(value: unknown) {
@@ -16,10 +17,12 @@ function rejectFailedResponse(value: unknown) {
 
 // Must be registered as a global `functionMiddleware` in `src/start.ts`; otherwise
 // the browser never attaches the bearer token to serverFn RPCs.
-export const attachSupabaseAuth = createMiddleware({ type: 'function' }).client(
-  async ({ next }) => {
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
+export const attachSupabaseAuth = createMiddleware({ type: "function" }).client(
+  async ({ fetch, next }) => {
+    const token =
+      fetch === publicServerFnFetch
+        ? undefined
+        : (await supabase.auth.getSession()).data.session?.access_token;
     try {
       const result = await next({
         headers: token ? { Authorization: `Bearer ${token}` } : {},

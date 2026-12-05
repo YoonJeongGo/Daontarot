@@ -76,33 +76,27 @@ export function SiteHeader() {
 
           <DesktopSiteLinks />
 
-          <div className="hidden xl:flex items-center gap-2">
-            {loading ? null : user ? (
-              <>
-                <span
-                  className="text-xs text-muted-foreground hidden 2xl:inline max-w-40 truncate"
-                  title={user.email}
-                >
-                  {user.email}
-                </span>
-                <Button variant="ghost" size="sm" onClick={handleSignOut} disabled={signingOut}>
-                  <LogOut className="h-4 w-4" />
-                  로그아웃
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button variant="ghost" size="sm" asChild>
-                  <Link to="/login">로그인</Link>
-                </Button>
-                <Button variant="gold" size="sm" asChild>
-                  <Link to="/login">시작하기</Link>
-                </Button>
-              </>
-            )}
-          </div>
+          {!loading && user && (
+            <div className="hidden items-center gap-2 xl:flex">
+              <span
+                className="hidden max-w-40 truncate text-xs text-muted-foreground 2xl:inline"
+                title={user.email}
+              >
+                {user.email}
+              </span>
+              <Button variant="ghost" size="sm" onClick={handleSignOut} disabled={signingOut}>
+                <LogOut className="h-4 w-4" />
+                로그아웃
+              </Button>
+            </div>
+          )}
 
           <div className="ml-auto flex shrink-0 items-center gap-1">
+            {!loading && !user && (
+              <Button variant="gold" size="sm" className="hidden md:inline-flex" asChild>
+                <Link to="/login">회원가입 · 로그인</Link>
+              </Button>
+            )}
             <NotificationsBell />
             <SiteMenu signedIn={Boolean(user)} signingOut={signingOut} onSignOut={handleSignOut} />
           </div>

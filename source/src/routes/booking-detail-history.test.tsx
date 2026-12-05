@@ -111,6 +111,21 @@ describe("booking detail history return and owner lifetime", () => {
     expect(screen.getByText("3명")).toBeVisible();
     expect(screen.getByText("30분")).toBeVisible();
     expect(screen.getByText("10,000원")).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "같은 선생님에게 다시 예약" }),
+    ).not.toBeInTheDocument();
+  });
+  it("prefills only the counselor when the owner rebooks a completed consultation", async () => {
+    mock.read.mockImplementation(async (table: string) => ({
+      error: null,
+      data: table === "bookings" ? { ...booking("a"), status: "completed" } : null,
+    }));
+    render(<Page />);
+    expect(await screen.findByRole("link", { name: "같은 선생님에게 다시 예약" })).toHaveAttribute(
+      "href",
+      "/consult?tarotistId=30000000-0000-4000-8000-000000000001",
+    );
+    expect(mock.rpc).not.toHaveBeenCalled();
   });
   it("takes a signed-in participant back to the same inquiry room without a booking write", async () => {
     mock.historyReturn = "";

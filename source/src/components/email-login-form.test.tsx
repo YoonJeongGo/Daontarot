@@ -26,6 +26,15 @@ const fill = () => {
   });
 };
 describe("public existing email login", () => {
+  it("opens the existing reset path without passing an email or starting authentication", () => {
+    render(<EmailLoginForm onCancel={vi.fn()} />);
+    fill();
+    expect(screen.getByRole("link", { name: "비밀번호 재설정" })).toHaveAttribute(
+      "href",
+      "/reset-password",
+    );
+    expect(auth.signIn).not.toHaveBeenCalled();
+  });
   it("email Next performs syntax-only validation and focuses password for any valid address", () => {
     render(<EmailLoginForm onCancel={vi.fn()} />);
     expect(screen.queryByLabelText("비밀번호", { exact: true })).not.toBeInTheDocument();

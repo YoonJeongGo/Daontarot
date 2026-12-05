@@ -38,6 +38,7 @@ import { CounselorWorkspaceLinks } from "@/components/counselor-workspace-links"
 import { OperationsWorkspaceLinks } from "@/components/operations-workspace-links";
 import { CounselorLibrary } from "@/components/counselor-library";
 import { AccountPreferencesPanel } from "@/components/member-settings";
+import { MyBookingCalendar } from "@/components/my-booking-calendar";
 import { CancelBookingModal } from "@/components/cancel-booking-modal";
 import { CancelActionButton } from "@/components/cancel-action-button";
 import { Button } from "@/components/ui/button";
@@ -67,6 +68,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast-dedupe";
 import { formatBookingDate } from "@/lib/format-booking-date";
+import { kstParts } from "@/lib/booking-slots";
 import { useCancelBooking } from "@/hooks/use-cancel-booking";
 
 export const Route = createFileRoute("/mypage")({
@@ -391,7 +393,9 @@ function MyPageForAccount() {
   const navigate = useNavigate();
 
   const [bookings, setBookings] = useState<Booking[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [bookingStatus, setBookingStatus] = useState<"loading" | "error" | "ready">("loading");
+  const [bookingRetry, setBookingRetry] = useState(0);
+  const [bookingView, setBookingView] = useState<"list" | "calendar">("list");
   const [profileName, setProfileName] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string>("");
   const [editing, setEditing] = useState<Booking | null>(null);
@@ -509,37 +513,51 @@ function MyPageForAccount() {
     }
   }, [userId, authLoading, navigate]);
 
-  // 데이터 로드
   useEffect(() => {
-    setAvatarUrl("");
-    setProfileName("");
-    setBookings([]);
+    if (!userId) return;
+    const account = userId;
+    let cancelled = false;
+    async function loadProfile() {
+      const { data } = await supabase
+        .from("profiles")
+        .select("display_name, avatar_url")
+        .eq("user_id", account)
+        .maybeSingle();
+      if (cancelled) return;
+      if (data?.display_name) setProfileName(data.display_name);
+      if (!data?.avatar_url) return;
+      const url = await resolveAvatarUrl(data.avatar_url, account);
+      if (!cancelled) setAvatarUrl(url);
+    }
+    void loadProfile().catch(() => {
+      // Profile labels can fall back to the authenticated user's information.
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    setLoading(true);
+    setBookingStatus("loading");
     const load = async () => {
-      const [bRes, pRes] = await Promise.all([
-        supabase
-          .from("bookings")
-          .select(
-            "id, tarotist_id, booking_date, booking_time, party_size, duration_min, status, price, paid_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
-          )
-          .eq("user_id", userId)
-          .order("booking_date", { ascending: false })
-          .order("booking_time", { ascending: false }),
-        supabase
-          .from("profiles")
-          .select("display_name, avatar_url")
-          .eq("user_id", userId)
-          .maybeSingle(),
-      ]);
+      const bRes = await supabase
+        .from("bookings")
+        .select(
+          "id, tarotist_id, booking_date, booking_time, party_size, duration_min, status, price, paid_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
+        )
+        .eq("user_id", userId)
+        .order("booking_date", { ascending: false })
+        .order("booking_time", { ascending: false });
       if (cancelled) return;
 
       if (bRes.error) {
-        toast.error("예약 내역을 불러오지 못했어요");
+        setBookingStatus("error");
       } else {
         const newBookings = (bRes.data as unknown as Booking[]) ?? [];
         setBookings(newBookings);
+        setBookingStatus("ready");
         // 변경 요청 상태 알림 (승인/반려)
         try {
           const storageKey = `reschedule-seen-${userId}`;
@@ -599,21 +617,14 @@ function MyPageForAccount() {
           // localStorage 사용 불가 환경에서는 조용히 무시
         }
       }
-      if (pRes.data?.display_name) {
-        setProfileName(pRes.data.display_name);
-      }
-      if (pRes.data?.avatar_url) {
-        void resolveAvatarUrl(pRes.data.avatar_url, userId).then((url) => {
-          if (!cancelled) setAvatarUrl(url);
-        });
-      }
-      setLoading(false);
     };
-    load();
+    void load().catch(() => {
+      if (!cancelled) setBookingStatus("error");
+    });
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, bookingRetry]);
 
   // 예약 실시간 동기화: 관리자의 입금 확인(status/paid_at),
   // 일정 변경 승인/반려, 취소 등이 발생하면 즉시 카드에 반영합니다.
@@ -683,7 +694,7 @@ function MyPageForAccount() {
     };
   }, [userId]);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = kstParts().dateKey;
   const isUpcomingStatus = (s: Booking["status"]) => s === "confirmed" || s === "pending_payment";
 
   const filteredBookings =
@@ -969,31 +980,68 @@ function MyPageForAccount() {
           </TabsContent>
 
           <TabsContent value="bookings" className="mt-0 space-y-12">
-            <section>
+            {bookingStatus === "ready" && (
+              <div role="group" aria-label="예약 보기 방식" className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant={bookingView === "list" ? "default" : "outline"}
+                  aria-pressed={bookingView === "list"}
+                  onClick={() => setBookingView("list")}
+                >
+                  목록 보기
+                </Button>
+                <Button
+                  type="button"
+                  variant={bookingView === "calendar" ? "default" : "outline"}
+                  aria-pressed={bookingView === "calendar"}
+                  onClick={() => setBookingView("calendar")}
+                >
+                  월간 달력 보기
+                </Button>
+              </div>
+            )}
+            {bookingStatus === "ready" && bookingView === "calendar" && (
+              <MyBookingCalendar bookings={bookings} statusLabels={statusLabel} />
+            )}
+            <section hidden={bookingStatus === "ready" && bookingView === "calendar"}>
               <div className="flex items-center justify-between gap-4 mb-4 flex-wrap">
                 <h2 className="font-display text-xl font-semibold">
-                  예정된 상담 ({upcoming.length})
+                  {bookingStatus === "ready" ? `예정된 상담 (${upcoming.length})` : "내 예약 내역"}
                 </h2>
-                <Select
-                  value={statusFilter}
-                  onValueChange={(v) => setStatusFilter(v as "all" | Booking["status"])}
-                >
-                  <SelectTrigger className="w-40 h-9 bg-card/40 border-gold/20 text-sm">
-                    <SelectValue placeholder="전체 상태" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">전체</SelectItem>
-                    <SelectItem value="pending_payment">입금 대기</SelectItem>
-                    <SelectItem value="confirmed">예약 확정</SelectItem>
-                    <SelectItem value="completed">완료</SelectItem>
-                    <SelectItem value="cancelled">취소</SelectItem>
-                  </SelectContent>
-                </Select>
+                {bookingStatus === "ready" && (
+                  <Select
+                    value={statusFilter}
+                    onValueChange={(v) => setStatusFilter(v as "all" | Booking["status"])}
+                  >
+                    <SelectTrigger className="w-40 h-9 bg-card/40 border-gold/20 text-sm">
+                      <SelectValue placeholder="전체 상태" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">전체</SelectItem>
+                      <SelectItem value="pending_payment">입금 대기</SelectItem>
+                      <SelectItem value="confirmed">예약 확정</SelectItem>
+                      <SelectItem value="completed">완료</SelectItem>
+                      <SelectItem value="cancelled">취소</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
 
-              {loading ? (
-                <div className="flex justify-center py-10">
-                  <Loader2 className="h-6 w-6 animate-spin text-gold" />
+              {bookingStatus === "loading" ? (
+                <div role="status" className="flex justify-center py-10">
+                  <Loader2 className="h-6 w-6 animate-spin text-gold" aria-hidden="true" />
+                  <span className="sr-only">예약 내역을 불러오는 중이에요.</span>
+                </div>
+              ) : bookingStatus === "error" ? (
+                <div className="space-y-3 rounded-2xl border p-5">
+                  <p role="alert">예약 내역을 불러오지 못했어요.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setBookingRetry((n) => n + 1)}
+                  >
+                    예약 내역 다시 불러오기
+                  </Button>
                 </div>
               ) : upcoming.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-gold/30 p-10 text-center">
@@ -1171,8 +1219,8 @@ function MyPageForAccount() {
             </section>
 
             {/* 지난 기록 */}
-            {past.length > 0 && (
-              <section>
+            {bookingStatus === "ready" && past.length > 0 && (
+              <section hidden={bookingView === "calendar"}>
                 <h2 className="font-display text-xl font-semibold mb-4">지난 상담</h2>
                 <div className="space-y-3">
                   {past.map((b) => (
@@ -1211,6 +1259,13 @@ function MyPageForAccount() {
                             <Button variant="outlineGold" size="sm" asChild>
                               <Link to="/consultation/$bookingId" params={{ bookingId: b.id }}>
                                 상담 기록
+                              </Link>
+                            </Button>
+                          )}
+                          {b.status === "completed" && b.tarotist_id && (
+                            <Button variant="outline" size="sm" asChild>
+                              <Link to="/consult" search={{ tarotistId: b.tarotist_id }}>
+                                같은 선생님에게 다시 예약
                               </Link>
                             </Button>
                           )}
@@ -1332,7 +1387,7 @@ function MyPageForAccount() {
               <input
                 type="date"
                 value={newDate}
-                min={new Date().toISOString().slice(0, 10)}
+                min={todayStr}
                 onChange={(e) => setNewDate(e.target.value)}
                 className="w-full bg-input/50 border border-gold/20 rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold/60"
               />

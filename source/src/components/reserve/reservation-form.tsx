@@ -189,27 +189,29 @@ export function ReservationForm({
               </CardContent>
             </Card>
 
-            <Card className="mt-4">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Phone className="h-4 w-4" /> 5. 예약자 연락처
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Input
-                  value={contact}
-                  onChange={(e) => setContact(e.target.value)}
-                  placeholder="010-1234-5678"
-                  inputMode="tel"
-                  className="max-w-xs"
-                  aria-label="예약자 연락처"
-                  data-testid="reserve-contact"
-                />
-                <p className="mt-2 text-xs text-muted-foreground">
-                  상담 안내와 일정 변경 연락에 사용돼요.
-                </p>
-              </CardContent>
-            </Card>
+            {userId && (
+              <Card className="mt-4">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Phone className="h-4 w-4" /> 5. 예약자 연락처
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <Input
+                    value={contact}
+                    onChange={(e) => setContact(e.target.value)}
+                    placeholder="010-1234-5678"
+                    inputMode="tel"
+                    className="max-w-xs"
+                    aria-label="예약자 연락처"
+                    data-testid="reserve-contact"
+                  />
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    상담 안내와 일정 변경 연락에 사용돼요.
+                  </p>
+                </CardContent>
+              </Card>
+            )}
 
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
               <div>
@@ -220,6 +222,11 @@ export function ReservationForm({
                 <p className="text-xl font-semibold tabular-nums" data-testid="reserve-total">
                   {totalPrice === null ? "금액 확인 필요" : `${totalPrice.toLocaleString()}원`}
                 </p>
+                {!userId && (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    연락처는 로그인 후 입력해 주세요.
+                  </p>
+                )}
               </div>
               {userId ? (
                 <Button

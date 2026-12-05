@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { generateTarotReading } from "@/lib/tarot-reading.functions";
+import { tarotDeck } from "@/lib/tarot-deck";
 import cardBack from "@/assets/tarot-card.png";
 
 export const Route = createFileRoute("/tarot")({
@@ -51,24 +52,6 @@ export const Route = createFileRoute("/tarot")({
 });
 
 const positions = ["과거", "현재", "미래"] as const;
-
-const tarotDeck = [
-  { name: "The Fool", meaning: "새로운 시작과 순수한 도약" },
-  { name: "The Magician", meaning: "의지와 창조적 실행력" },
-  { name: "The High Priestess", meaning: "직관과 숨겨진 진실" },
-  { name: "The Empress", meaning: "풍요와 사랑의 결실" },
-  { name: "The Emperor", meaning: "안정과 책임의 구조" },
-  { name: "The Lovers", meaning: "선택과 깊은 인연" },
-  { name: "The Chariot", meaning: "결단력과 추진력" },
-  { name: "Strength", meaning: "내면의 용기와 부드러운 힘" },
-  { name: "The Hermit", meaning: "성찰과 고요한 지혜" },
-  { name: "Wheel of Fortune", meaning: "운명의 전환점" },
-  { name: "The Star", meaning: "희망과 새로운 영감" },
-  { name: "The Moon", meaning: "직감을 따르되 환상에 주의" },
-  { name: "The Sun", meaning: "밝은 결실과 기쁨" },
-  { name: "Judgement", meaning: "각성과 재평가" },
-  { name: "The World", meaning: "완성과 통합" },
-];
 
 type DrawnCard = { position: string; name: string; meaning: string };
 

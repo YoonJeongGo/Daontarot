@@ -173,6 +173,9 @@ export function EmailLoginForm({
         <button type="button" className="min-h-11 underline" onClick={() => reset(true)}>
           취소
         </button>
+        <Link to="/reset-password" className="min-h-11 py-3 underline">
+          비밀번호 재설정
+        </Link>
         <Link to="/support" className="min-h-11 py-3 underline">
           로그인 도움말
         </Link>

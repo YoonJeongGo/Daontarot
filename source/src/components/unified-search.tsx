@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth";
+import { publicServerFnFetch } from "@/integrations/supabase/public-server-fn-fetch";
 import { HOME_RANKINGS_ANCHOR } from "@/lib/community-types";
 import { useCommunityLoad } from "@/lib/use-community-load";
 import { useCatalogVacationLoad } from "@/lib/use-catalog-vacation-load";
@@ -37,18 +38,14 @@ export function UnifiedSearchPage({
       <SiteHeader />
       <main className="container mx-auto max-w-4xl px-4 pt-6 pb-32 space-y-5">
         <h1 className="text-2xl font-bold">통합검색</h1>
-        {loading ? (
-          <p role="status">계정 확인 중</p>
-        ) : (
-          <SearchView
-            key={user?.id ?? "guest"}
-            ownerId={user?.id ?? null}
-            authError={!!error}
-            retryConnection={retryConnection}
-            filters={filters}
-            onFilter={onFilter}
-          />
-        )}
+        <SearchView
+          ownerId={loading || error ? null : (user?.id ?? null)}
+          authLoading={loading}
+          authError={!!error}
+          retryConnection={retryConnection}
+          filters={filters}
+          onFilter={onFilter}
+        />
       </main>
       <SiteFooter />
     </>
@@ -56,35 +53,47 @@ export function UnifiedSearchPage({
 }
 function SearchView({
   ownerId,
+  authLoading,
   authError,
   retryConnection,
   filters,
   onFilter,
 }: {
   ownerId: string | null;
+  authLoading: boolean;
   authError: boolean;
   retryConnection: () => void;
   filters: SearchFilters;
   onFilter: (filters: SearchFilters) => void;
 }) {
   const [query, setQuery] = useState(filters.query);
+  const [previousOwner, setPreviousOwner] = useState(ownerId);
   const queryInput = useRef<HTMLInputElement>(null);
+  // Preserve a visitor's draft during initial sign-in, but clear an outgoing account's draft.
+  if (previousOwner !== ownerId) {
+    setPreviousOwner(ownerId);
+    if (previousOwner !== null) setQuery(filters.query);
+  }
   // URL is authoritative for back/forward and direct links; unsent input is not persisted.
   useEffect(() => setQuery(filters.query), [filters.query]);
   const publicSearch = useServerFn(searchPublicFn),
     signedSearch = useServerFn(searchSignedFn);
   const listCounselors = useServerFn(listCounselorsFn);
   const getPopular = useServerFn(getPopularCatalogTopicsFn);
-  const popular = useCommunityLoad("search-popular-topics", true, () => getPopular());
-  const topics = useCommunityLoad("search-concern-topics", true, () =>
-    listCounselors({ data: { size: 1 } }),
+  const popular = useCommunityLoad("search-popular-topics", true, () =>
+    getPopular({ fetch: publicServerFnFetch }),
   );
-  const personalUnavailable = !!filters.consulted && (!ownerId || authError);
+  const topics = useCommunityLoad("search-concern-topics", true, () =>
+    listCounselors({ data: { size: 1 }, fetch: publicServerFnFetch }),
+  );
+  const personalUnavailable = !!filters.consulted && !ownerId;
   const state = useCatalogVacationLoad(
     `search:${ownerId}:${authError}:${JSON.stringify(filters)}`,
     !!filters.query && !personalUnavailable,
     async () => {
-      const result = await (ownerId ? signedSearch : publicSearch)({ data: filters });
+      const result = ownerId
+        ? await signedSearch({ data: filters })
+        : await publicSearch({ data: filters, fetch: publicServerFnFetch });
       if (filters.consulted && result.actorId !== ownerId)
         throw Error("상담한 선생님 목록을 확인하지 못했습니다. 다시 시도해 주세요.");
       return result;
@@ -271,7 +280,7 @@ function SearchView({
             </label>
           </div>
           <div className="flex flex-wrap gap-4 text-sm">
-            {ownerId && !authError ? (
+            {authLoading ? null : ownerId ? (
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -346,7 +355,9 @@ function SearchView({
       )}
       {personalUnavailable ? (
         <div className="space-y-2 rounded-xl border p-4">
-          {authError ? (
+          {authLoading ? (
+            <p role="status">내 상담 이력을 확인하고 있어요.</p>
+          ) : authError ? (
             <>
               <p role="alert">계정 연결을 확인하지 못해 내 상담 이력을 보여드릴 수 없어요.</p>
               <Button type="button" onClick={retryConnection}>

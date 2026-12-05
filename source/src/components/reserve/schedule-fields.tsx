@@ -44,6 +44,7 @@ export function ScheduleFields({
               key={t.id}
               type="button"
               variant={tarotistId === t.id ? "default" : "outline"}
+              aria-pressed={tarotistId === t.id}
               onClick={() => schedule.selectCounselor(t.id)}
               className="h-auto max-w-full whitespace-normal break-words text-left"
             >
@@ -137,6 +138,7 @@ export function ScheduleFields({
                         size="sm"
                         disabled={taken}
                         variant={time === s ? "default" : "outline"}
+                        aria-pressed={time === s}
                         onClick={() => schedule.selectTime(s)}
                       >
                         {s}

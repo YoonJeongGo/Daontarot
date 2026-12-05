@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { presenceLabel, safeCounselorPhoto } from "@/lib/community-types";
 import type { CatalogQuery, CounselorCard } from "@/lib/catalog.types";
@@ -32,10 +33,12 @@ export function CounselorCatalogCard({
   counselor,
   search,
   anchorPrefix = "counselor",
+  actions,
 }: {
   counselor: CounselorCard;
   search?: CatalogQuery & DiscoverySearch;
   anchorPrefix?: "counselor" | "discovery-counselor";
+  actions?: ReactNode;
 }) {
   const photo = safeCounselorPhoto(counselor.photoUrl);
   return (
@@ -141,11 +144,14 @@ export function CounselorCatalogCard({
           {counselor.concernTags.slice(0, 3).join(" · ")}
         </p>
       )}
-      <Button variant="outlineGold" size="sm" asChild>
-        <Link to="/counselors/$tarotistId" params={{ tarotistId: counselor.id }} search={search}>
-          상세 보기
-        </Link>
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outlineGold" size="sm" asChild>
+          <Link to="/counselors/$tarotistId" params={{ tarotistId: counselor.id }} search={search}>
+            상세 보기
+          </Link>
+        </Button>
+        {actions}
+      </div>
     </article>
   );
 }

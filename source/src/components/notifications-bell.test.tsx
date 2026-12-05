@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import userEvent from "@testing-library/user-event";
+import type { MouseEventHandler, ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notificationDestination } from "@/lib/notification-destination";
 const mocks = vi.hoisted(() => ({
@@ -23,6 +24,27 @@ type Row = {
 };
 const events: ((event: { data: unknown }) => void)[] = [];
 vi.mock("@/lib/auth", () => ({ useAuth: () => ({ user: mocks.user, loading: false }) }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    children,
+    onClick,
+  }: {
+    to: string;
+    children: ReactNode;
+    onClick?: MouseEventHandler<HTMLAnchorElement>;
+  }) => (
+    <a
+      href={to}
+      onClick={(event) => {
+        event.preventDefault();
+        onClick?.(event);
+      }}
+    >
+      {children}
+    </a>
+  ),
+}));
 vi.mock("@/components/ui/popover", () => ({
   Popover: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PopoverTrigger: ({ children }: { children: ReactNode }) => children,
@@ -117,6 +139,43 @@ beforeEach(() => {
   );
 });
 describe("notification ownership, committed read state and internal links", () => {
+  it("keeps notifications unread while browsing and marks read through keyboard actions", async () => {
+    const user = userEvent.setup();
+    rows["owner-a"].push(row("notice", "별도 연결 없는 안내", null));
+    render(<NotificationsBell />);
+    const link = await screen.findByRole("link", { name: "내 댓글에 답글이 등록됐어요" });
+    fireEvent(window, new Event("notifications:focus-latest"));
+    await waitFor(() => expect(link.closest("li")).toHaveFocus());
+    await user.hover(link);
+    await user.tab();
+    expect(link).toHaveFocus();
+    expect(screen.getByRole("button", { name: "알림 (읽지 않음 2개)" })).toBeVisible();
+    expect(mocks.query.mock.calls.filter(([query]) => query.kind === "update")).toHaveLength(0);
+
+    await user.keyboard("{Enter}");
+    await screen.findByRole("button", { name: "알림 (읽지 않음 1개)" });
+    expect(mocks.broadcast).toHaveBeenLastCalledWith({
+      type: "read",
+      userId: "owner-a",
+      ids: ["first"],
+    });
+    expect(rows["owner-a"][1].read_at).toBeNull();
+
+    const mark = screen.getByRole("button", { name: "별도 연결 없는 안내 읽음으로 표시" });
+    const notice = mark.closest("li");
+    await user.tab();
+    expect(mark).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("button", { name: "알림" });
+    expect(notice).toHaveFocus();
+    expect(mocks.broadcast).toHaveBeenLastCalledWith({
+      type: "read",
+      userId: "owner-a",
+      ids: ["notice"],
+    });
+    expect(mocks.query.mock.calls.filter(([query]) => query.kind === "update")).toHaveLength(2);
+    expect(rows["owner-b"][0].read_at).toBeNull();
+  });
   it("accepts only exact internal destinations and never links arbitrary addresses", async () => {
     for (const value of [
       null,

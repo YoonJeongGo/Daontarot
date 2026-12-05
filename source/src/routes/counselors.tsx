@@ -12,6 +12,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
 import { CatalogFailure, CounselorCatalogCard, catalogFieldClass } from "@/components/catalog-ui";
+import { COUNSELOR_COMPARISON_LIMIT, CounselorComparison } from "@/components/counselor-comparison";
 import { useCatalogAlive } from "@/lib/use-catalog-alive";
 import { CounselorLibrary } from "@/components/counselor-library";
 import { CatalogDiscovery } from "@/components/catalog-discovery";
@@ -24,6 +25,7 @@ import {
   type CatalogMutationResult,
   type CatalogQuery,
   type CatalogSort,
+  type CounselorCard,
   type CounselorPage,
 } from "@/lib/catalog.types";
 import {
@@ -147,6 +149,7 @@ function CatalogSession({
     (data) => data.items.map((item) => item.vacation),
   );
   const data = search.consulted && result.data !== personal.current.value ? null : result.data;
+  const searchInput = useRef<HTMLInputElement>(null);
   const noteFilterRef = useRef<HTMLInputElement>(null);
   const resetFiltersRef = useRef<HTMLButtonElement>(null);
   const noteFocusAfterChange = useRef<boolean | null>(null);
@@ -162,6 +165,14 @@ function CatalogSession({
   }, [search.noteSupport, result.loading]);
   const [query, setQuery] = useState(search.query);
   const [historyError, setHistoryError] = useState("");
+  const [comparison, setComparison] = useState<CounselorCard[]>([]);
+  const toggleComparison = (counselor: CounselorCard) => {
+    setComparison((selected) => {
+      if (selected.some(({ id }) => id === counselor.id))
+        return selected.filter(({ id }) => id !== counselor.id);
+      return selected.length < COUNSELOR_COMPARISON_LIMIT ? [...selected, counselor] : selected;
+    });
+  };
   const alive = useCatalogAlive();
   const recordSearchRef = useRef(recordSearch);
   recordSearchRef.current = recordSearch;
@@ -225,6 +236,7 @@ function CatalogSession({
           <span className="text-sm font-medium">상담사·지역·고민 검색</span>
           <input
             className={catalogFieldClass}
+            ref={searchInput}
             value={query}
             maxLength={80}
             onChange={(event) => setQuery(event.target.value)}
@@ -437,6 +449,16 @@ function CatalogSession({
           </Link>
         </Button>
       )}
+      <CounselorComparison
+        selected={comparison}
+        search={{ ...search, ...discovery }}
+        hasResults={!!data?.items.length}
+        onRemove={(id) =>
+          setComparison((selected) => selected.filter((counselor) => counselor.id !== id))
+        }
+        onClear={() => setComparison([])}
+        focusSearch={() => searchInput.current?.focus()}
+      />
       {data && (
         <section aria-label="상담사 검색 결과" className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -461,9 +483,29 @@ function CatalogSession({
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {data.items.map((counselor) => (
-                <CounselorCatalogCard key={counselor.id} counselor={counselor} search={search} />
-              ))}
+              {data.items.map((counselor) => {
+                const selected = comparison.some(({ id }) => id === counselor.id);
+                return (
+                  <CounselorCatalogCard
+                    key={counselor.id}
+                    counselor={counselor}
+                    search={search}
+                    actions={
+                      <Button
+                        type="button"
+                        variant={selected ? "gold" : "outline"}
+                        size="sm"
+                        aria-label={`${counselor.name} 비교 선택`}
+                        aria-pressed={selected}
+                        disabled={!selected && comparison.length >= COUNSELOR_COMPARISON_LIMIT}
+                        onClick={() => toggleComparison(counselor)}
+                      >
+                        비교 선택
+                      </Button>
+                    }
+                  />
+                );
+              })}
             </div>
           )}
           <nav

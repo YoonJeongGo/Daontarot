@@ -10,6 +10,7 @@ it("keeps a completed consultation reachable from the customer's booking history
         list: [
           {
             id: "completed-booking",
+            tarotist_id: "20000000-0000-4000-8000-000000000001",
             booking_date: "2026-10-01",
             booking_time: "10:00",
             status: "completed",
@@ -30,12 +31,23 @@ it("keeps a completed consultation reachable from the customer's booking history
     Link: ({
       to,
       params,
+      search,
       children,
     }: {
       to: string;
       params?: { bookingId?: string };
+      search?: Record<string, string>;
       children: React.ReactNode;
-    }) => <a href={to.replace("$bookingId", params?.bookingId ?? "")}>{children}</a>,
+    }) => (
+      <a
+        href={
+          to.replace("$bookingId", params?.bookingId ?? "") +
+          (search ? `?${new URLSearchParams(search)}` : "")
+        }
+      >
+        {children}
+      </a>
+    ),
   }));
   const { Route } = await import("./mypage");
   const Component = Route.options.component!;
@@ -43,5 +55,9 @@ it("keeps a completed consultation reachable from the customer's booking history
   expect(await screen.findByRole("link", { name: "상담 기록" })).toHaveAttribute(
     "href",
     "/consultation/completed-booking",
+  );
+  expect(screen.getByRole("link", { name: "같은 선생님에게 다시 예약" })).toHaveAttribute(
+    "href",
+    "/consult?tarotistId=20000000-0000-4000-8000-000000000001",
   );
 });

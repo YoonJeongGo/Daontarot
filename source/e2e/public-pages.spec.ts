@@ -67,6 +67,65 @@ test("service guide offers actual routes and marks unlaunched subscriptions", as
   );
 });
 
+test("home skip link moves keyboard focus past the site navigation", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.keyboard.press("Tab");
+  const skipLink = page.getByRole("link", { name: "본문 바로가기" });
+  await expect(skipLink).toBeFocused();
+  await expect(skipLink).toBeInViewport();
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("searchbox", { name: "상담사 이름·지역·고민 검색" })).toBeFocused();
+});
+
+test("a visitor can reveal today's card on the home page without logging in", async ({ page }) => {
+  await page.route("**/_serverFn/**", (route) => route.abort());
+  await page.goto("/", { waitUntil: "networkidle" });
+  const today = page.getByRole("region", { name: "오늘의 카드 한 장" });
+  await today.getByRole("button", { name: "오늘의 카드 뽑기" }).press("Enter");
+  await expect(today.getByRole("status")).toContainText("한국시간 기준");
+  await expect(today.getByRole("heading", { level: 3 })).toBeVisible();
+  await expect(today.getByRole("link", { name: "AI 타로 시작하기" })).toHaveAttribute(
+    "href",
+    "/tarot",
+  );
+  await today.getByRole("button", { name: "카드 메시지 닫기" }).click();
+  await expect(today.getByRole("heading", { level: 3 })).toHaveCount(0);
+});
+
+test("desktop and tablet headers make customer signup and login easy to find", async ({ page }) => {
+  await page.route("**/_serverFn/**", (route) => route.abort());
+  await page.setViewportSize({ width: 834, height: 900 });
+  await page.goto("/", { waitUntil: "networkidle" });
+  const signup = page.getByRole("banner").getByRole("link", { name: "회원가입 · 로그인" });
+  await expect(signup).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(signup).toBeVisible();
+  await signup.click();
+  await expect(page.getByRole("heading", { name: "회원가입 · 로그인", level: 1 })).toBeVisible();
+  await expect(page.getByRole("button", { name: "PC에서 카카오 QR 로그인" })).toBeVisible();
+});
+
+test("unified search sends a public request from the signed-out browser", async ({ page }) => {
+  await page.route("**/_serverFn/**", (route) => route.abort());
+  await page.goto("/search?query=&group=all&page=1", { waitUntil: "networkidle" });
+  const query = "public-search-test";
+  await page.getByRole("searchbox", { name: "통합 검색어" }).fill(query);
+  const [request] = await Promise.all([
+    page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return (
+        url.pathname.startsWith("/_serverFn/") && !!url.searchParams.get("payload")?.includes(query)
+      );
+    }),
+    page.getByRole("button", { name: "검색", exact: true }).click(),
+  ]);
+  expect(request.method()).toBe("GET");
+  expect(await request.headerValue("authorization")).toBeNull();
+});
+
 test("an anonymous visitor cannot open a consultation record", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

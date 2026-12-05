@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Bell, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -209,21 +210,21 @@ function AccountNotifications({ ownerId }: { ownerId: string }) {
                   <li
                     key={item.id}
                     ref={index === 0 ? firstItemRef : undefined}
-                    tabIndex={0}
-                    onFocus={() => void markRead(item.id)}
+                    tabIndex={-1}
                     className={cn(
                       "px-3 py-2 text-sm break-words outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       !item.read_at && "bg-accent/30",
                     )}
                   >
                     {destination ? (
-                      <a
-                        href={destination}
+                      <Link
+                        to={destination}
+                        preload={false}
                         className="font-medium underline"
                         onClick={() => void markRead(item.id)}
                       >
                         {item.title}
-                      </a>
+                      </Link>
                     ) : (
                       <p className="font-medium">{item.title}</p>
                     )}
@@ -233,6 +234,21 @@ function AccountNotifications({ ownerId }: { ownerId: string }) {
                     <p className="text-[10px] text-muted-foreground mt-1">
                       {new Date(item.created_at).toLocaleString("ko-KR")}
                     </p>
+                    {!item.read_at && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`${item.title} 읽음으로 표시`}
+                        disabled={pending}
+                        onClick={(event) => {
+                          event.currentTarget.closest("li")?.focus({ preventScroll: true });
+                          void markRead(item.id);
+                        }}
+                      >
+                        읽음으로 표시
+                      </Button>
+                    )}
                   </li>
                 );
               })}

@@ -275,6 +275,15 @@ function BookingDetailForAccount() {
                 <Row label="인원">{booking.party_size}명</Row>
                 <Row label="예약 금액">{booking.price.toLocaleString()}원</Row>
                 {booking.memo && <Row label="요청 사항">{booking.memo}</Row>}
+                {booking.status === "completed" &&
+                  booking.user_id === userId &&
+                  booking.tarotist_id && (
+                    <Button variant="outline" className="mt-3" asChild>
+                      <Link to="/consult" search={{ tarotistId: booking.tarotist_id }}>
+                        같은 선생님에게 다시 예약
+                      </Link>
+                    </Button>
+                  )}
               </CardContent>
             </Card>
 

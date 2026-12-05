@@ -13,8 +13,11 @@ import { getPublicLinks } from "@/lib/public-links";
 export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
-      { title: "로그인 — 다온신타로" },
-      { name: "description", content: "카카오로 간편하게 로그인하세요." },
+      { title: "회원가입 · 로그인 — 다온신타로" },
+      {
+        name: "description",
+        content: "카카오로 가입하거나 기존 이메일 계정으로 로그인하세요.",
+      },
     ],
   }),
   component: LoginPage,
@@ -154,9 +157,11 @@ function LoginPage() {
               <Moon className="h-7 w-7 sm:h-9 sm:w-9 text-gold-foreground" />
             </div>
             <h1 className="font-display text-2xl leading-tight sm:text-4xl font-semibold mb-2 sm:mb-3 text-balance [word-break:keep-all]">
-              로그인
+              회원가입 · 로그인
             </h1>
-            <p className="text-sm sm:text-base text-muted-foreground">카카오 계정으로 시작하세요</p>
+            <p className="text-sm sm:text-base text-muted-foreground">
+              처음이라면 카카오 계정으로 시작하세요.
+            </p>
           </div>
 
           <div className="rounded-3xl border border-gold/20 bg-card/60 backdrop-blur-xl p-4 sm:p-8 lg:p-10 shadow-mystic">
