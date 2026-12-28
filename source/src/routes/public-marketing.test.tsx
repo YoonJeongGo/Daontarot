@@ -46,7 +46,9 @@ describe("public claims reflect implemented services", () => {
       /50K\+|평균 만족도|경력 15년|경력 8년|경력 10년|첫 AI 타로는 무료|무료로 시작하기/,
     );
     expect(container.querySelector('a[href="/consult"]')).not.toBeNull();
-    expect(container.querySelector('a[href="/tarot"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/instant"]')).not.toBeNull();
+    expect(container.querySelector('a[href="/tarot"], a[href="/ai-conversations"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/AI 타로|AI 카드/);
   });
 
   it("opens published local policy routes and omits external channels without a configured destination", () => {

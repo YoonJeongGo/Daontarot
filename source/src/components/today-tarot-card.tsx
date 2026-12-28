@@ -42,8 +42,8 @@ export function TodayTarotCard() {
                 {reading ? "카드 메시지 닫기" : "오늘의 카드 뽑기"}
               </Button>
               <Button variant="outlineGold" asChild>
-                <Link to="/tarot">
-                  AI 타로 시작하기 <ArrowRight aria-hidden="true" />
+                <Link to="/counselors">
+                  선생님 찾기 <ArrowRight aria-hidden="true" />
                 </Link>
               </Button>
             </div>

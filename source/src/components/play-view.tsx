@@ -80,9 +80,6 @@ export function PlayHubPage() {
         <Link to="/compatibility">궁합</Link>
         <Link to="/gifts">선물함</Link>
         <Link to="/question-requests">질문 의뢰</Link>
-        <Link to="/ai-conversations" search={{ roomId: undefined }}>
-          AI 대화 기록
-        </Link>
         {catalog.data?.items.some((item) => item.engine === "questions") && (
           <Link to="/questions">고민 Q&amp;A</Link>
         )}
@@ -1175,7 +1172,7 @@ function CatalogRow({
   const availability: Record<string, string> = {
     ready: "이용 가능",
     not_implemented: "이용 경로 준비 필요",
-    provider_unconfigured: "AI 연결 필요",
+    provider_unconfigured: "연결 준비 중",
     rights_missing: "영상 사용 권한 확인 필요",
     policy_required: "참여 기준 확인 필요",
   };

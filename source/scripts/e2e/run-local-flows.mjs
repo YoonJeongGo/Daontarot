@@ -25,11 +25,6 @@ const suites = {
     run: "runNewsAttachments",
     minimumSql: 128,
   },
-  "ai-conversations": {
-    file: "ai-conversation-flows.mjs",
-    run: "runAiConversations",
-    minimumSql: 130,
-  },
 };
 let h;
 try {

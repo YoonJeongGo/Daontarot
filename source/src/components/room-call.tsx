@@ -4,7 +4,12 @@ import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "./ui/button";
 
-type Props = { bookingId: string; actorId: string; role: "customer" | "teacher" };
+type Props = {
+  bookingId: string;
+  actorId: string;
+  role: "customer" | "teacher";
+  onAccessChanged?: () => void;
+};
 type Kind = "audio" | "video";
 type Action = "read" | "invite" | "accept" | "decline" | "hangup" | "pulse" | "signal";
 const signal = z.union([
@@ -271,7 +276,11 @@ function createMedia(
   };
 }
 
-function createCall({ actorId, bookingId }: Props, render: (state: State) => void) {
+class CallAccessChanged extends Error {}
+function createCall(
+  { actorId, bookingId, onAccessChanged }: Props,
+  render: (state: State) => void,
+) {
   let active = true;
   let state = { ...idle, busy: true };
   let agreed: { id: string; mine: boolean; kind: Kind } | undefined;
@@ -305,6 +314,13 @@ function createCall({ actorId, bookingId }: Props, render: (state: State) => voi
           _after: id === state.callId ? cursor : 0,
         })
         .abortSignal(abort.signal);
+      if (
+        result.error &&
+        typeof result.error === "object" &&
+        "code" in result.error &&
+        result.error.code === "42501"
+      )
+        throw new CallAccessChanged();
       if (result.error) throw Error("call");
       const value = snapshot.parse(result.data);
       if (value.stage !== "idle" && (!value.callId || !value.kind)) throw Error("call");
@@ -408,6 +424,7 @@ function createCall({ actorId, bookingId }: Props, render: (state: State) => voi
       media.receive(entry.data);
     }
   }
+  const rechecking = "상담 진행 상태를 다시 확인하고 있어요.";
   const failed = "통화 상태를 확인하지 못했어요. 채팅은 계속 이용할 수 있어요.";
   async function poll() {
     if (!active || reading || changing) return;
@@ -418,11 +435,18 @@ function createCall({ actorId, bookingId }: Props, render: (state: State) => voi
       const data = await request(pulse ? "pulse" : "read", state.callId);
       if (!active || mark !== revision) return;
       if (pulse) pulseAt = Date.now() + 8000;
-      if (state.status === failed) update({ status: "" });
+      if (state.status === rechecking) update({ status: "", busy: false });
+      else if (state.status === failed) update({ status: "" });
       apply(data);
-    } catch {
+    } catch (error) {
       if (active && mark === revision) {
-        if (agreed) end(failed);
+        // The other participant may have finished between the room and call reads.
+        // End local media and ask the room for its authoritative state.
+        if (error instanceof CallAccessChanged) {
+          clear(rechecking);
+          update({ busy: true });
+          onAccessChanged?.();
+        } else if (agreed) end(failed);
         else clear(failed);
       }
     } finally {
@@ -551,7 +575,7 @@ function cnVideo(local: boolean) {
 export function RoomCall(props: Props) {
   return <CallPanel key={[props.bookingId, props.actorId, props.role].join(":")} {...props} />;
 }
-function CallPanel({ bookingId, actorId, role }: Props) {
+function CallPanel({ bookingId, actorId, role, onAccessChanged }: Props) {
   const supported =
     typeof RTCPeerConnection !== "undefined" &&
     typeof MediaStream !== "undefined" &&
@@ -562,13 +586,13 @@ function CallPanel({ bookingId, actorId, role }: Props) {
   const client = useRef<ReturnType<typeof createCall> | null>(null);
   useEffect(() => {
     if (!supported) return;
-    const call = createCall({ bookingId, actorId, role }, setState);
+    const call = createCall({ bookingId, actorId, role, onAccessChanged }, setState);
     client.current = call;
     return () => {
       client.current = null;
       call.dispose();
     };
-  }, [supported, bookingId, actorId, role]);
+  }, [supported, bookingId, actorId, role, onAccessChanged]);
   if (!supported)
     return (
       <p className="border-b px-4 py-2 text-xs text-muted-foreground">

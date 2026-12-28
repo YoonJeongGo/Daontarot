@@ -37,10 +37,9 @@ node scripts/e2e/consultation-note-flows.mjs --config "D:\private-test-config\no
 node scripts/e2e/consultation-note-flows.mjs --config "D:\private-test-config\normal-use.local.json" --complete
 node scripts/e2e/normal-use-flows.mjs --config "D:\private-test-config\normal-use.local.json"
 node scripts/e2e/run-local-flows.mjs --suite news-attachments --config "D:\private-test-config\normal-use.local.json"
-node scripts/e2e/run-local-flows.mjs --suite ai-conversations --config "D:\private-test-config\normal-use.local.json"
 ```
 
-통합 실행기의 `--suite`는 `normal-use`, `notes`, `notes-complete`, `intents`, `qna-search`, `news-attachments`, `ai-conversations`를 지원한다. 뉴스 첨부는 SQL 128 이후의 실제 사진 처리 설정이 필요하며 새 합성 소식 1건과 사진 최대 3개를 사용한다. 중단된 실행은 외부 `newsMediaResumeReceiptFile`로 같은 소식·사진을 재사용하고, 마지막 삭제만 남았으면 `newsMediaRecoveryPhase: "delete"`를 지정한다. 신고 한도가 부족한 검사는 BLOCKED로 남기며 다른 계정으로 대신하지 않는다. AI 검사는 SQL 130 이후 비활성 제공자 상태에서 비공개 빈 대화방 1건의 저장·재로그인·권한·삭제만 검사한다. 실제 AI 답변 검사가 아니며 외부 모델 호출이나 가짜 답변을 만들지 않는다. 재사용할 대화방은 외부 `aiRoomResumeReceiptFile`로 지정한다.
+통합 실행기의 `--suite`는 `normal-use`, `notes`, `notes-complete`, `intents`, `qna-search`, `news-attachments`를 지원한다. 뉴스 첨부는 SQL 128 이후의 실제 사진 처리 설정이 필요하며 새 합성 소식 1건과 사진 최대 3개를 사용한다. 중단된 실행은 외부 `newsMediaResumeReceiptFile`로 같은 소식·사진을 재사용하고, 마지막 삭제만 남았으면 `newsMediaRecoveryPhase: "delete"`를 지정한다. 신고 한도가 부족한 검사는 BLOCKED로 남기며 다른 계정으로 대신하지 않는다.
 
 실제 검사는 같은 합성 계정의 전역 로그아웃 간섭을 피하도록 **순차 실행**한다. 각 사업 API 호출·보호 화면·Realtime 연결 전에 `/auth/v1/user`의 ID를 재검사한다. 인증된 사업 요청의 HTTP 401은 권한 차단 성공으로 인정하지 않는다. 허용 역할의 양성 성공과 비참여자의 음성 결과를 함께 기록한다.
 

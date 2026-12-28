@@ -31,7 +31,6 @@ vi.mock("@/components/counselor-library", () => ({
   ),
 }));
 vi.mock("@/components/member-settings", () => ({ AccountPreferencesPanel: () => null }));
-vi.mock("@/components/tarot-history", () => ({ TarotHistory: () => null }));
 vi.mock("@/components/tarotist-reviews", () => ({ BookingReviewEntry: () => null }));
 vi.mock("@/components/export-history-list", () => ({ ExportHistoryList: () => null }));
 

@@ -83,6 +83,7 @@ export function TeacherBookingActions({
   actorId,
   bookingId,
   status,
+  timing,
   roomId,
   canOpen = false,
   schedule,
@@ -90,6 +91,7 @@ export function TeacherBookingActions({
   actorId: string;
   bookingId: string;
   status: string;
+  timing?: "current" | "past" | "upcoming";
   roomId?: string;
   canOpen?: boolean;
   schedule: {
@@ -122,7 +124,19 @@ export function TeacherBookingActions({
       )}
       {hasRoom && (
         <>
-          <ConsultRoomLink bookingId={bookingId} archived={status === "completed"} />
+          <ConsultRoomLink
+            bookingId={bookingId}
+            archived={status === "completed" || timing === "past"}
+            label={
+              timing === "current"
+                ? "상담방 열기"
+                : timing === "past"
+                  ? "상담 상태 확인"
+                  : timing === "upcoming"
+                    ? "입장 시간 확인"
+                    : undefined
+            }
+          />
           <Button size="sm" variant="outline" asChild>
             <Link to="/consultation/$bookingId" params={{ bookingId }}>
               상담 기록

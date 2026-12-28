@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, waitFor, cleanup, act } from "@testing-library/react";
+import { render, waitFor, cleanup, act, screen } from "@testing-library/react";
 import { makeAuthModule, makeRouterModule } from "@/test/route-harness";
 
 /**
@@ -188,6 +188,9 @@ describe("/mypage — E2E: 결제/저장 성공 후 마이페이지에 새 상�
       booking_date: "2099-01-01",
       booking_time: "13:00:00",
       status: "pending_payment" as const,
+      price: 50000,
+      duration_min: 30,
+      party_size: 1,
       paid_at: null as string | null,
       pending_reschedule_date: null as string | null,
       pending_reschedule_time: null as string | null,
@@ -294,16 +297,9 @@ describe("/mypage — E2E: 결제/저장 성공 후 마이페이지에 새 상�
 
     // ── Phase 2: /mypage 마운트 — 갱신된 booking 한 건이 표시 ─────────
     const updatedBooking = {
-      id: bookingId,
+      ...initialBooking,
       booking_date: newDate,
       booking_time: newTime,
-      status: "pending_payment" as const,
-      price: 50000,
-      paid_at: null,
-      pending_reschedule_date: null,
-      pending_reschedule_time: null,
-      reschedule_status: null,
-      tarotists: { name: tarotistName, title: tarotistTitle },
     };
 
     vi.resetModules();
@@ -335,6 +331,8 @@ describe("/mypage — E2E: 결제/저장 성공 후 마이페이지에 새 상�
     expect(text).toContain(formatDateForUi(newDate));
     expect(text).toContain(newTime.slice(0, 5));
     expect(text).toContain("입금 대기");
-    expect(text).toContain("입금 보고");
+    const deposit = screen.getByTestId("mypage-deposit-report-link");
+    expect(deposit).toHaveTextContent(/^입금 안내 · 보고$/);
+    expect(deposit).toHaveAttribute("to", "/payments/checkout");
   });
 });

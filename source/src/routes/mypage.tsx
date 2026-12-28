@@ -17,7 +17,6 @@ import {
   CheckCircle2,
   Loader2,
   CalendarCheck,
-  ScrollText,
   Settings,
   Camera,
   KeyRound,
@@ -61,7 +60,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { TarotHistory } from "@/components/tarot-history";
 import { BookingReviewEntry } from "@/components/tarotist-reviews";
 import { ExportHistoryList } from "@/components/export-history-list";
 import { supabase } from "@/integrations/supabase/client";
@@ -79,7 +77,7 @@ export const Route = createFileRoute("/mypage")({
       { title: "마이페이지 — 다온신타로" },
       {
         name: "description",
-        content: "내 예약과 타로 기록을 확인하고 상담시간을 변경하세요.",
+        content: "예정된 상담에 입장하거나 예약 변경과 문의 내역을 확인하세요.",
       },
     ],
   }),
@@ -126,13 +124,16 @@ function bookingStart(b: Pick<Booking, "booking_date" | "booking_time">) {
 function ConsultationShortcuts() {
   return (
     <>
-      <Button className="h-10 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
+      <Button className="h-11 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
         <Link to="/instant">실시간 상담</Link>
       </Button>
-      <Button className="h-10 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
+      <Button className="h-11 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
+        <Link to="/consult">예약 상담</Link>
+      </Button>
+      <Button className="h-11 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
         <Link to="/messages">문의 채팅</Link>
       </Button>
-      <Button className="h-10 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
+      <Button className="h-11 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
         <Link to="/payments/history">결제내역</Link>
       </Button>
     </>
@@ -498,6 +499,11 @@ function MyPageForAccount() {
   }, [userId, checkAvatarStatus]);
   const updateDisplayName = useServerFn(saveDisplayNameFn);
   const navigate = useNavigate();
+  // A toast may be clicked after navigation. Keep its destination fresh without reloading bookings.
+  const toastNavigate = useRef(navigate);
+  useEffect(() => {
+    toastNavigate.current = navigate;
+  }, [navigate]);
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [bookingStatus, setBookingStatus] = useState<"loading" | "error" | "ready">("loading");
@@ -689,7 +695,7 @@ function MyPageForAccount() {
                     label: "예약 보기",
                     onClick: () => {
                       if (!active.current) return;
-                      navigate({
+                      toastNavigate.current({
                         to: "/booking-change/$bookingId",
                         params: { bookingId: b.id },
                         search: { tab: "history" },
@@ -706,7 +712,7 @@ function MyPageForAccount() {
                     label: "다시 요청",
                     onClick: () => {
                       if (!active.current) return;
-                      navigate({
+                      toastNavigate.current({
                         to: "/booking-change/$bookingId",
                         params: { bookingId: b.id },
                         search: { tab: "history" },
@@ -1052,7 +1058,7 @@ function MyPageForAccount() {
 
         <div className="mb-6 space-y-3">
           <CounselorWorkspaceLinks />
-          <nav className="grid grid-cols-3 gap-2 sm:flex" aria-label="상담 바로가기">
+          <nav className="grid grid-cols-2 gap-2 sm:flex" aria-label="상담 바로가기">
             <ConsultationShortcuts />
           </nav>
         </div>
@@ -1065,12 +1071,6 @@ function MyPageForAccount() {
               className="data-[state=active]:bg-gold/15 data-[state=active]:text-gold gap-1.5 px-4"
             >
               <CalendarCheck className="h-4 w-4" />내 예약
-            </TabsTrigger>
-            <TabsTrigger
-              value="readings"
-              className="data-[state=active]:bg-gold/15 data-[state=active]:text-gold gap-1.5 px-4"
-            >
-              <ScrollText className="h-4 w-4" />내 타로 기록
             </TabsTrigger>
             <TabsTrigger
               value="exports"
@@ -1169,7 +1169,7 @@ function MyPageForAccount() {
                   <p className="py-4 text-sm text-muted-foreground">선택한 상태의 예약이 없어요.</p>
                 ) : null
               ) : upcoming.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-gold/30 p-10 text-center">
+                <div className="rounded-2xl border border-dashed border-gold/30 p-5 sm:p-10 text-center">
                   <p className="text-muted-foreground mb-4">예정된 상담이 없습니다.</p>
                   <Button variant="gold" asChild>
                     <Link to="/consult">예약 상담 신청</Link>
@@ -1358,11 +1358,6 @@ function MyPageForAccount() {
                 </div>
               </section>
             )}
-          </TabsContent>
-
-          <TabsContent value="readings" className="mt-0">
-            <h2 className="font-display text-xl font-semibold mb-4">내 타로 기록</h2>
-            {user && <TarotHistory userId={userId} />}
           </TabsContent>
 
           <TabsContent value="exports" className="mt-0">

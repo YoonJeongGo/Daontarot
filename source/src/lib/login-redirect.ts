@@ -48,7 +48,6 @@ const LOGIN_RETURN_PATHS = new Set([
   "/videos/history",
   "/fortune",
   "/compatibility",
-  "/ai-conversations",
   "/counselor-news",
   "/subscriptions",
   "/trial-deals",
@@ -66,7 +65,6 @@ const LOGIN_RETURN_PATHS = new Set([
   "/settlements",
   "/admin/settlements",
   "/counselor-apply",
-  "/tarot",
   "/consult",
   "/reserve",
   "/checkout",
@@ -107,7 +105,6 @@ const LOGIN_RETURN_PATHS = new Set([
   "/admin/questions",
   "/admin/intent-moderation",
   "/admin/inquiry-reports",
-  "/.lovable/oauth/consent",
 ]);
 
 // API/dev/login endpoints cannot become a second redirect hop after login.

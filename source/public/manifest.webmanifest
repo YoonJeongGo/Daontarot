@@ -9,6 +9,12 @@
   "display": "standalone",
   "background_color": "#06152b",
   "theme_color": "#06152b",
+  "shortcuts": [
+    { "name": "실시간 상담", "url": "/instant" },
+    { "name": "예약 상담", "url": "/consult" },
+    { "name": "문의 채팅", "url": "/messages" },
+    { "name": "내 예약 · 상담방", "url": "/mypage" }
+  ],
   "icons": [
     { "src": "/app-icon-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
     { "src": "/app-icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }

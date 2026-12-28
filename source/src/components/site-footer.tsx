@@ -14,7 +14,7 @@ export function SiteFooter() {
               <span className="font-display text-lg font-semibold text-shimmer">다온신타로</span>
             </div>
             <p className="text-sm text-muted-foreground max-w-sm leading-relaxed">
-              타로 상담과 AI 카드 해석
+              선생님과 1:1 실시간·예약 상담
             </p>
           </div>
 
@@ -72,8 +72,8 @@ export function SiteFooter() {
                 </Link>
               </li>
               <li>
-                <Link to="/tarot" className="hover:text-gold transition-colors">
-                  AI 타로
+                <Link to="/mypage" className="hover:text-gold transition-colors">
+                  내 예약 · 상담방
                 </Link>
               </li>
               <li>

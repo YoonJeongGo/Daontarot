@@ -25,7 +25,7 @@ export function CounselorBookingsPage({ search, change }: Props) {
   const { user, loading } = useAuth();
   return (
     <>
-      <SiteHeader />
+      <SiteHeader teacherPage />
       <main className="container mx-auto max-w-3xl space-y-5 px-4 pt-8 pb-32">
         <h1 className="text-2xl font-bold">담당 예약 내역</h1>
         {loading ? (

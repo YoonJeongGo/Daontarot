@@ -15,7 +15,6 @@ vi.mock("@/components/site-header", () => ({ SiteHeader: () => null }));
 vi.mock("@/components/site-footer", () => ({ SiteFooter: () => null }));
 vi.mock("@/components/bc-debug-panel", () => ({ BcDebugPanel: () => null }));
 vi.mock("@/components/bc-test-panel", () => ({ BcTestPanel: () => null }));
-vi.mock("@/components/tarot-history", () => ({ TarotHistory: () => null }));
 vi.mock("@/components/tarotist-reviews", () => ({ BookingReviewEntry: () => null }));
 vi.mock("@/components/export-history-list", () => ({ ExportHistoryList: () => null }));
 

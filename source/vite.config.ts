@@ -5,20 +5,7 @@
 //     error logger plugins, and sandbox detection (port/host/strictPort).
 // You can pass additional config via defineConfig({ vite: { ... } }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
-import { mcpPlugin } from "@lovable.dev/mcp-js/stacks/tanstack/vite";
 import { resolve } from "node:path";
-
-const mcp = mcpPlugin();
-
-// mcp-js 0.20.1 compares Vite's slash-normalized root with native paths.
-// Normalize only the config passed to this plugin on Windows so its existing
-// containment checks work without changing Vite's root or disabling guards.
-if (process.platform === "win32" && typeof mcp.configResolved === "function") {
-  const configResolved = mcp.configResolved;
-  mcp.configResolved = function (config) {
-    return configResolved.call(this, { ...config, root: resolve(config.root) });
-  };
-}
 
 export default defineConfig({
   tanstackStart: {
@@ -68,7 +55,6 @@ export default defineConfig({
       },
     },
     plugins: [
-      mcp,
       {
         name: "daon-worker-image-boundary",
         apply: "build",

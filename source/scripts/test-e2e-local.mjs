@@ -165,9 +165,10 @@ async function checkClientReadiness() {
     if (report.entry.status !== 200) throw Error("client_entry_http_200_required");
     const header = page.getByTestId("site-header");
     // Opening the mobile navigation requires the actual hydrated React handler.
-    await header.getByRole("button", { name: "메뉴", exact: true }).click({ timeout: 10_000 });
-    await header
-      .getByRole("link", { name: "AI 타로", exact: true })
+    await header.getByRole("button", { name: "전체 메뉴", exact: true }).click({ timeout: 10_000 });
+    await page
+      .getByRole("navigation", { name: "펼친 메뉴" })
+      .getByRole("link", { name: "실시간 상담", exact: true })
       .waitFor({ state: "visible", timeout: 10_000 });
     report.hydratedMenu = true;
     await page.waitForLoadState("networkidle", { timeout: 10_000 });

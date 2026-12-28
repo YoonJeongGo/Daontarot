@@ -47,7 +47,9 @@ async function openCalendar(failJanuary = false) {
   });
   const { ConsultPage } = await import("./consult");
   render(<ConsultPage />);
-  await waitFor(() => expect(screen.getByRole("button", { name: "예약 접수하기" })).toBeEnabled());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "로그인 후 예약 접수하기" })).toBeEnabled(),
+  );
   return { grid: screen.getByTestId("consult-date-grid"), ranges };
 }
 
@@ -77,7 +79,7 @@ describe("주 예약 월별 날짜 탐색", () => {
     expect(within(grid).getAllByRole("button")).toHaveLength(31);
     expect(screen.getByText(/12\/30 10:00/)).toBeVisible();
     expect(screen.getByRole("button", { name: "3명" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "예약 접수하기" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "로그인 후 예약 접수하기" })).toBeEnabled();
     expect(ranges).toContainEqual(["2028-01-01", "2028-01-31"]);
     expect(ranges).toContainEqual(["2027-12-30", "2027-12-30"]);
     fireEvent.click(screen.getByRole("button", { name: "다음 달" }));
@@ -85,7 +87,9 @@ describe("주 예약 월별 날짜 탐색", () => {
     expect(within(grid).getAllByRole("button")).toHaveLength(29);
     expect(ranges).toContainEqual(["2028-02-01", "2028-02-29"]);
     fireEvent.click(day(grid, "2028-02-29"));
-    expect(screen.queryByRole("button", { name: "예약 접수하기" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "로그인 후 예약 접수하기" }),
+    ).not.toBeInTheDocument();
     fireEvent.click(await screen.findByTestId("slot-09:30"));
     expect(screen.getByText(/2\/29 09:30/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /^주간$/ }));
@@ -101,11 +105,11 @@ describe("주 예약 월별 날짜 탐색", () => {
     const retry = await screen.findByRole("button", { name: "다시 확인" });
     for (const button of within(grid).getAllByRole("button")) expect(button).toBeDisabled();
     expect(screen.getByText(/12\/30 10:00/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "예약 접수하기" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "로그인 후 예약 접수하기" })).toBeDisabled();
     fireEvent.click(retry);
     await waitFor(() => expect(day(grid, "2028-01-04")).toBeEnabled());
     expect(day(grid, "2028-01-03")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "예약 접수하기" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "로그인 후 예약 접수하기" })).toBeEnabled();
   });
 
   it("retains the prefetched date/time while weekly hours are delayed, fail, and then recover", async () => {
@@ -154,7 +158,7 @@ describe("주 예약 월별 날짜 탐색", () => {
         }),
       ]),
     );
-    const submit = screen.getByRole("button", { name: "예약 접수하기" });
+    const submit = screen.getByRole("button", { name: "로그인 후 예약 접수하기" });
     expect(submit).toBeDisabled();
     expect(screen.getByText(/12\/30 10:00/)).toBeVisible();
     await act(async () => {

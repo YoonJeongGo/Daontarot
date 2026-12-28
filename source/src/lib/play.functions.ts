@@ -36,15 +36,22 @@ function requireSamePlayActor(expected: string | undefined, actual: string) {
   if (expected !== undefined && expected !== actual)
     throw new Error("로그인 계정이 바뀌었습니다. 현재 계정으로 다시 열어 주세요.");
 }
+// Also hide retired entries while older databases are being upgraded.
+async function catalog(client: unknown, manage = false) {
+  const result = await call<{ items: PlayCatalogItem[] }>(
+    client,
+    "play_catalog_list",
+    manage ? { _manage: true } : {},
+  );
+  return { items: result.items.filter((item) => item.category !== "ai") };
+}
 export const playCatalogFn = createServerFn({ method: "GET" }).handler(async () => {
   const { publicSupabase } = await import("@/server/public-supabase");
-  return call<{ items: PlayCatalogItem[] }>(publicSupabase(), "play_catalog_list");
+  return catalog(publicSupabase());
 });
 export const playAdminCatalogFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(({ context }) =>
-    call<{ items: PlayCatalogItem[] }>(context.supabase, "play_catalog_list", { _manage: true }),
-  );
+  .handler(({ context }) => catalog(context.supabase, true));
 export const playCatalogSaveFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((raw: unknown) => playCatalogSaveSchema.parse(raw))

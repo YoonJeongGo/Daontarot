@@ -18,7 +18,7 @@ import { useCommunityLoad } from "@/lib/use-community-load";
 import { useSupportMutation } from "@/lib/support-client";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { inquiryConnectionLabel, inquiryRows, inquiryShouldSend } from "@/lib/inquiry-display";
-import { inquiryPurposeLabels } from "@/lib/inquiry-purpose";
+import { inquiryPurposeLabels, inquiryStarters } from "@/lib/inquiry-purpose";
 import { safeActionError } from "@/lib/action-error";
 import { useInquiryTimeline } from "@/lib/use-inquiry-chat";
 import { InquiryInboxList } from "./inquiry-inbox";
@@ -37,7 +37,7 @@ import {
   restrictInquiryPeerFn,
   sendInquiryMessageFn,
 } from "@/lib/inquiry-chat.functions";
-import type { InquiryMessage } from "@/lib/inquiry-chat";
+import type { InquiryMessage, InquiryRoom } from "@/lib/inquiry-chat";
 import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./site-footer";
 import { Button } from "./ui/button";
@@ -90,6 +90,9 @@ export function InquiryShell({
       <SiteHeader />
       <main className="container mx-auto max-w-4xl flex-1 space-y-4 px-4 py-6">
         <h1 className="font-display text-3xl font-semibold">{title}</h1>
+        <p className="text-sm text-muted-foreground">
+          예약이나 이용 방법을 물어보세요. 상담은 예약 상세에서 상담방에 입장해 주세요.
+        </p>
         {loading ? (
           <p role="status">계정 확인 중</p>
         ) : error ? (
@@ -259,6 +262,19 @@ export function ConversationSession({
   const quotesOpen = quotesOverride ?? openedFromWork;
   const quoteTrigger = useRef<HTMLButtonElement>(null);
   const unsaved = useUnsavedChanges(body);
+  const party =
+    timeline.room?.amCustomer && timeline.room.counselorId === inboxSearch.counselorId
+      ? inboxSearch.chat15Party
+      : undefined;
+  const starter =
+    inquiryStarters[timeline.room?.purpose?.kind ?? "other"][
+      timeline.room?.amCustomer ? "customer" : "counselor"
+    ];
+  const insertExample = (example: string) => {
+    if (body || mutation.pending || !timeline.room?.canSend) return;
+    setBody(example);
+    input.current?.focus({ preventScroll: true });
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!body.trim() || mutation.pending || !timeline.room?.canSend) return;
@@ -313,7 +329,12 @@ export function ConversationSession({
               aria-hidden="true"
               className={`size-2 shrink-0 rounded-full ${timeline.connection === "connected" ? "bg-emerald-400" : "bg-gold"}`}
             />
-            <span role="status" data-testid="inquiry-connection" className="shrink-0">
+            <span
+              role="status"
+              data-testid="inquiry-connection"
+              title="메시지 연결 상태"
+              className="shrink-0"
+            >
               {inquiryConnectionLabel(timeline.connection)}
             </span>
             <span className="truncate">
@@ -335,6 +356,9 @@ export function ConversationSession({
           더보기
         </Button>
       </header>
+      {timeline.room && !optionsOpen && (
+        <InquiryShortcuts room={timeline.room} showBookings={() => setOptionsOpen(true)} />
+      )}
       {optionsOpen && (
         <section
           id="inquiry-options"
@@ -488,16 +512,28 @@ export function ConversationSession({
                 (timeline.messages[0]?.seq ?? 0) > timeline.unreadAfter + 1
               }
             />
-            {!timeline.messages.length && (
+            {!timeline.messages.length && !waitingForSentMessage && timeline.room.canSend && (
               <div className="mx-auto max-w-xs space-y-2 py-6 text-center">
                 <p className="font-semibold">
-                  {timeline.room.amCustomer ? "선생님께 문의하기" : "손님과의 문의 채팅"}
+                  {timeline.room.amCustomer ? "선생님께 문의하기" : "손님에게 안내하기"}
                 </p>
-                <p className="text-sm text-muted-foreground">
-                  {timeline.room.amCustomer
-                    ? "예약 가능한 날짜나 이용 방법을 물어보세요."
-                    : "아직 메시지가 없어요. 먼저 안내를 보낼 수도 있어요."}
-                </p>
+                {!party && !timeline.room.peerRestrictedByMe && (
+                  <>
+                    <p className="text-sm text-muted-foreground">
+                      예시 문구를 선택하고 수정한 뒤 보내세요.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full break-keep py-3"
+                      data-testid="inquiry-example"
+                      disabled={!!body || mutation.pending}
+                      onClick={() => insertExample(starter)}
+                    >
+                      {starter}
+                    </Button>
+                  </>
+                )}
               </div>
             )}
           </>
@@ -525,9 +561,18 @@ export function ConversationSession({
           data-testid="inquiry-composer"
         >
           {!timeline.room.canSend && (
-            <p role="status" className="rounded-xl border border-destructive/40 p-4 text-sm">
+            <p role="status" className="rounded-xl border border-destructive/40 px-3 py-2 text-sm">
               현재 이 문의방의 전송이 제한되었습니다. 이전 대화는 계속 볼 수 있으며, 예약·취소·정산
-              관련 도움은 고객센터에 요청할 수 있습니다.
+              관련 도움은 고객센터에 요청할 수 있습니다.{" "}
+              <Link to="/support" className="inline-flex min-h-11 items-center underline">
+                고객센터 열기
+              </Link>
+            </p>
+          )}
+          {timeline.room.peerRestrictedByMe && (
+            <p role="status" className="pb-1 text-xs text-gold">
+              수신 제한 중이라 상대방이 답장할 수 없어요. 더보기에서 메시지 수신 제한을 해제할 수
+              있어요.
             </p>
           )}
           {waitingForSentMessage && (
@@ -536,22 +581,17 @@ export function ConversationSession({
             </p>
           )}
           <form onSubmit={submit} className="space-y-1">
-            {inboxSearch.chat15Party &&
-              timeline.room.amCustomer &&
-              timeline.room.canSend &&
-              timeline.room.counselorId === inboxSearch.counselorId && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!!body || mutation.pending}
-                  onClick={() =>
-                    setBody(`채팅 상담 15분을 ${inboxSearch.chat15Party}명으로 이용할 수 있을까요?`)
-                  }
-                >
-                  채팅 15분 · {inboxSearch.chat15Party}명 문의 문구 넣기
-                </Button>
-              )}
+            {party && timeline.room.canSend && !timeline.room.peerRestrictedByMe && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!!body || mutation.pending}
+                onClick={() => insertExample(`채팅 상담 15분을 ${party}명으로 이용할 수 있을까요?`)}
+              >
+                채팅 15분 · {party}명 문의 문구 넣기
+              </Button>
+            )}
             <label htmlFor="inquiry-body" className="sr-only">
               문의 메시지
             </label>
@@ -564,7 +604,13 @@ export function ConversationSession({
                 rows={1}
                 aria-describedby="inquiry-hint"
                 autoComplete="off"
-                placeholder="메시지"
+                placeholder={
+                  timeline.room.canSend
+                    ? timeline.room.amCustomer
+                      ? "문의 내용 입력"
+                      : "답장 입력"
+                    : "전송 제한 중"
+                }
                 value={body}
                 maxLength={4000}
                 disabled={mutation.pending || !timeline.room.canSend}
@@ -612,6 +658,51 @@ export function ConversationSession({
         </div>
       )}
     </div>
+  );
+}
+function InquiryShortcuts({ room, showBookings }: { room: InquiryRoom; showBookings: () => void }) {
+  const linked = room.purpose?.bookingId;
+  const bookingId =
+    linked && room.bookingIds.includes(linked)
+      ? linked
+      : room.bookingIds.length === 1
+        ? room.bookingIds[0]
+        : null;
+  return (
+    <nav
+      aria-label="일반 문의 바로가기"
+      className="flex shrink-0 items-center gap-2 border-b border-gold/15 bg-secondary/40 px-3 text-sm"
+    >
+      <span className="min-w-0 truncate font-medium">일반 문의</span>
+      <span className="hidden min-w-0 truncate text-xs text-muted-foreground sm:inline">
+        상담은 예약한 상담방에서 진행해 주세요.
+      </span>
+      <div className="ml-auto">
+        {!room.amCustomer ? (
+          <Button asChild variant="link" size="sm">
+            <Link to="/counselor-dashboard" search={{ profile: room.counselorId }}>
+              선생님 상담실
+            </Link>
+          </Button>
+        ) : bookingId ? (
+          <Button asChild variant="link" size="sm">
+            <Link to="/booking/$bookingId" params={{ bookingId }} search={{ inquiryRoom: room.id }}>
+              예약 상세
+            </Link>
+          </Button>
+        ) : room.bookingIds.length ? (
+          <Button variant="link" size="sm" onClick={showBookings}>
+            연결 예약 {room.bookingIds.length}건
+          </Button>
+        ) : (
+          <Button asChild variant="link" size="sm">
+            <Link to="/consult" search={{ tarotistId: room.counselorId }}>
+              예약하기
+            </Link>
+          </Button>
+        )}
+      </div>
+    </nav>
   );
 }
 // Editing the composer should not redraw the entire paginated conversation.

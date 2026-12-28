@@ -37,7 +37,7 @@ it("reveals the card with the keyboard without an account or network request", a
   expect(button).toHaveAttribute("aria-controls", result.id);
   expect(button).toHaveAttribute("aria-expanded", "false");
   expect(result).toBeEmptyDOMElement();
-  expect(screen.getByRole("link", { name: "AI 타로 시작하기" })).toHaveAttribute("href", "/tarot");
+  expect(screen.getByRole("link", { name: "선생님 찾기" })).toHaveAttribute("href", "/counselors");
 
   await reader.tab();
   expect(button).toHaveFocus();

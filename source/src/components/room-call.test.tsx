@@ -106,6 +106,26 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, "mediaDevices");
 });
 describe("optional in-room audio and video", () => {
+  it("rechecks access when the other party closes the room during call polling", async () => {
+    const refresh = vi.fn();
+    fx.send.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
+    render(
+      <RoomCall
+        actorId={actorId}
+        bookingId={bookingId}
+        role="customer"
+        onAccessChanged={refresh}
+      />,
+    );
+    await act(async () => {});
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("상담 진행 상태를 다시 확인하고 있어요.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "음성 통화 요청" })).toBeDisabled();
+    expect(screen.queryByText(/채팅은 계속/)).not.toBeInTheDocument();
+    expect(fx.media).not.toHaveBeenCalled();
+    await tick(4000);
+    expect(screen.getByRole("button", { name: "음성 통화 요청" })).toBeEnabled();
+  });
   it("disables calls without a secure WebRTC environment", async () => {
     vi.stubGlobal("isSecureContext", false);
     await mount();

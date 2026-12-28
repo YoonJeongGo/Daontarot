@@ -59,12 +59,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "description",
         content:
-          "AI 즉시 타로와 전문 타로 선생님 1:1 예약. 다온신타로에서 운명의 카드를 만나보세요.",
+          "전문 타로 선생님과 1:1 실시간·예약 상담. 다온신타로에서 운명의 카드를 만나보세요.",
       },
       { property: "og:title", content: "다온신타로 — 신비로운 타로 상담" },
       {
         property: "og:description",
-        content: "AI 즉시 타로와 전문 타로 선생님 1:1 예약 서비스",
+        content: "전문 타로 선생님과 1:1 실시간·예약 상담 서비스",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

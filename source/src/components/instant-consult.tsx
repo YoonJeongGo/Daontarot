@@ -112,7 +112,14 @@ function useDesk({ actor, teacher, profile }: Props) {
       if (!mounted.current || inflight.current !== controller) return;
       const reason = e instanceof DeskError ? e : new DeskError("");
       if (reason.code === "AUTH") setData(null);
-      if (command) setProblem(reason.message);
+      if (command)
+        setProblem(
+          command.action === "accept" && reason.code === "PRICE"
+            ? "신청 당시와 상담료가 달라 수락할 수 없어요. 현재 금액을 확인해 주세요."
+            : command.action === "accept" && reason.code === "UNAVAILABLE"
+              ? "지금은 수락할 수 없어요. 접수 상태와 상담 일정을 확인해 주세요."
+              : reason.message,
+        );
       else setError(reason.message);
     } finally {
       window.clearTimeout(timeout);
@@ -244,6 +251,17 @@ function DeskNotice({ teacher, data }: { teacher: boolean; data: Snapshot }) {
   );
 }
 
+// Keep the queue card and the confirmation dialog in sync while a poll is running.
+function acceptanceBlock(ticket: Ticket, desk: Offer | undefined, restricted: boolean) {
+  if (restricted) return "접수 정지 중에는 새 요청을 수락할 수 없어요.";
+  if (!desk?.online) return "접수를 열면 대기 중인 요청을 수락할 수 있어요.";
+  if (ticket.price !== desk.price)
+    return "신청 당시와 상담료가 달라 수락할 수 없어요. 현재 금액을 확인해 주세요.";
+  if (ticket.position !== 1) return "먼저 신청한 손님부터 수락해 주세요.";
+  if (!desk.free) return "다른 상담이나 휴무와 겹치면 수락할 수 없어요. 일정을 확인해 주세요.";
+  return "";
+}
+
 function Desk(props: Props) {
   const { teacher, profile } = props;
   const { data, busy, error, problem, now, refresh, act } = useDesk(props);
@@ -302,7 +320,8 @@ function Desk(props: Props) {
             t.id === cmd.ticket.id &&
             t.state === cmd.ticket.state &&
             now < Date.parse(t.deadline) &&
-            (cmd.action !== "accept" || (!restricted && t.position === 1 && desk?.free)),
+            (cmd.action !== "accept" ||
+              (cmd.ticket.price === t.price && !acceptanceBlock(t, desk, restricted))),
         )
       : cmd.action === "request"
         ? restricted ||
@@ -398,6 +417,25 @@ function Desk(props: Props) {
               <span className="text-muted-foreground">1명 · 30분 · {money(desk.price)}</span>
             </div>
           )}
+          {!restricted && online && desk.mine && (
+            <p className="text-sm text-muted-foreground">
+              요청을 받으려면 이 화면을 열어 두세요. 연결이 90초 동안 끊기면 새 접수가 멈춰요.
+            </p>
+          )}
+          {accepted?.bookingId && listedBookings?.has(accepted.bookingId) && (
+            <a
+              className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-sm font-semibold text-gold"
+              href={"#teacher-booking-" + accepted.bookingId}
+            >
+              <span className="min-w-0 truncate">
+                {accepted.label} · {ticketLabels[accepted.state]}
+              </span>
+              <span className="inline-flex shrink-0 items-center">
+                {accepted.state === "confirmed" ? "상담 일정으로" : "일정에서 확인"}
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </span>
+            </a>
+          )}
           {!restricted && online && !desk.mine && (
             <Button
               variant="outline"
@@ -413,7 +451,7 @@ function Desk(props: Props) {
               key={t.id}
               ticket={t}
               teacher
-              canAccept={!restricted && !!desk.free}
+              blockedReason={acceptanceBlock(t, desk, restricted)}
               disabled={disabled}
               ask={ask}
               now={now}
@@ -422,7 +460,6 @@ function Desk(props: Props) {
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer py-1">접수 운영 안내</summary>
             <p className="mt-1 leading-relaxed">
-              이 화면에서 접수를 유지해 주세요. 90초 동안 연결이 끊기면 새 접수가 멈춰요.
               예약·휴무가 겹치면 수락할 수 없고, 일찍 끝내도 확보한 상담 시간이 지나야 다음 손님을
               받을 수 있어요.
             </p>
@@ -454,7 +491,6 @@ function Desk(props: Props) {
                 key={t.id}
                 ticket={t}
                 teacher={false}
-                canAccept={false}
                 disabled={disabled}
                 ask={ask}
                 now={now}
@@ -696,14 +732,14 @@ function Desk(props: Props) {
 function TicketCard({
   ticket: t,
   teacher,
-  canAccept,
+  blockedReason,
   disabled,
   ask,
   now,
 }: {
   ticket: Ticket;
   teacher: boolean;
-  canAccept: boolean;
+  blockedReason?: string;
   disabled: boolean;
   ask: (x: Decision) => void;
   now: number;
@@ -760,7 +796,7 @@ function TicketCard({
           )}
         </div>
         <div className={statusStyle} role="status">
-          {ticketLabels[t.state]}
+          {t.state === "confirmed" && expired ? "상태 확인 중" : ticketLabels[t.state]}
           {queued ? " · " + t.position + "번째" : ""}
         </div>
       </div>
@@ -779,8 +815,18 @@ function TicketCard({
           여기에 입금 안내가 표시돼요.
         </p>
       )}
-      {!teacher && t.state === "confirmed" && (
-        <p className="text-sm">입금 보고가 반영됐어요. 두 분이 모두 입장하면 상담이 시작돼요.</p>
+      {teacher && queued && !expired && blockedReason && (
+        <p className="text-sm text-muted-foreground">{blockedReason}</p>
+      )}
+      {teacher && unpaid && !expired && (
+        <p className="text-sm">손님이 입금 보고를 마치면 상담방을 열 수 있어요.</p>
+      )}
+      {t.state === "confirmed" && (
+        <p className="text-sm">
+          {expired
+            ? "입장 기한이 지났어요. 상담방에서 처리 상태를 확인해 주세요."
+            : "처음이라면 상담방에서 입장 버튼을 눌러 주세요. 두 분이 모두 입장하면 상담이 시작돼요."}
+        </p>
       )}
       {unpaid && !teacher && (
         <p className="text-sm">
@@ -794,11 +840,15 @@ function TicketCard({
           <>
             <Button
               variant="gold"
-              disabled={disabled || expired || t.position !== 1 || !canAccept}
+              disabled={disabled || expired || !!blockedReason}
               onClick={() =>
                 ask({
                   title: "실시간 상담을 수락할까요?",
-                  detail: "손님이 5분 안에 입금 보고를 마치면 양쪽 모두 상담방에 입장할 수 있어요.",
+                  detail:
+                    t.label +
+                    " · 30분 · " +
+                    money(t.price) +
+                    "입니다. 손님이 5분 안에 입금 보고를 마치면 양쪽 모두 상담방에 입장할 수 있어요.",
                   confirm: "수락하기",
                   command: { action: "accept", ticket: t },
                 })
@@ -812,7 +862,8 @@ function TicketCard({
               onClick={() =>
                 ask({
                   title: "요청을 거절할까요?",
-                  detail: "손님에게 거절 알림이 전송돼요.",
+                  detail:
+                    t.label + (t.label === "손님" ? "" : " 님") + "에게 거절 알림이 전송돼요.",
                   confirm: "거절하기",
                   command: { action: "decline", ticket: t },
                 })
@@ -821,6 +872,13 @@ function TicketCard({
               거절
             </Button>
           </>
+        )}
+        {unpaid && !teacher && expired && (
+          <Button variant="outline" asChild>
+            <Link to="/support" search={{ topic: "booking" }}>
+              고객센터에 문의
+            </Link>
+          </Button>
         )}
         {unpaid && !teacher && t.bookingId && !expired && (
           <Button variant="gold" asChild>
@@ -847,7 +905,12 @@ function TicketCard({
             {queued ? "대기 취소" : "미입금 취소"}
           </Button>
         )}
-        {t.state === "confirmed" && t.bookingId && <ConsultRoomLink bookingId={t.bookingId} />}
+        {t.state === "confirmed" && t.bookingId && (
+          <ConsultRoomLink
+            bookingId={t.bookingId}
+            label={expired ? "상담 상태 확인" : "상담방 열기"}
+          />
+        )}
         {!teacher && (
           <Button asChild variant="outline">
             <Link

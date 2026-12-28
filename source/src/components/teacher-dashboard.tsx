@@ -39,7 +39,7 @@ export function TeacherDashboard(props: Props) {
   const { user, loading, error } = useAuth();
   return (
     <div className="min-h-screen flex flex-col">
-      <SiteHeader />
+      <SiteHeader teacherPage />
       <main className="container mx-auto w-full max-w-5xl flex-1 space-y-5 px-4 py-7 sm:py-10">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="font-display text-3xl font-semibold">선생님 상담실</h1>
@@ -260,6 +260,19 @@ function TeacherDesk({
         priority(a, clock) - priority(b, clock) || a.booking_time.localeCompare(b.booking_time),
     );
   const today = date === clock.dateKey;
+  // The live desk and calendar update separately. Keep the open-room button
+  // on the desk while a calendar row is still showing an older payment status.
+  const listedBookings = new Set(
+    rows
+      ?.filter(
+        (row) =>
+          row.payment_environment === "live" &&
+          instantBookings.some(
+            (ticket) => ticket.bookingId === row.id && ticket.state === row.status,
+          ),
+      )
+      .map((row) => row.id),
+  );
   return (
     <>
       <header className="space-y-4">
@@ -267,26 +280,28 @@ function TeacherDesk({
           <p className="min-w-0 break-words text-lg">
             <strong className="text-gold">{profile.name}</strong> 선생님
           </p>
-          {inbox.data && inbox.data.unread > 0 && (
-            <a
-              href="#teacher-messages"
-              className="inline-flex min-h-11 items-center gap-1.5 text-sm text-gold lg:hidden"
-            >
-              <MessageCircle className="size-4" />새 문의 {inbox.data.unread}개
+          <nav aria-label="상담실 바로가기" className="flex items-center gap-4 text-sm text-gold">
+            <a href="#teacher-agenda" className="inline-flex min-h-11 items-center gap-1.5">
+              <CalendarDays className="size-4" />
+              상담 일정
             </a>
-          )}
+            <a href="#teacher-messages" className="inline-flex min-h-11 items-center gap-1.5">
+              <MessageCircle className="size-4" />
+              {inbox.data?.unread ? "새 문의 " + inbox.data.unread + "개" : "고객 문의"}
+            </a>
+          </nav>
           <p className="text-sm text-muted-foreground tabular-nums">
             {formatBookingDate(clock.dateKey)} · {clock.time} 한국 시간
           </p>
         </div>
       </header>
-      <InstantConsole
-        counselorId={id}
-        listedBookings={new Set(rows?.map((row) => row.id))}
-        onBookings={syncBookings}
-      />
+      <InstantConsole counselorId={id} listedBookings={listedBookings} onBookings={syncBookings} />
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:items-start">
-        <section className={cn(panel, "space-y-4")} aria-label="상담 일정">
+        <section
+          id="teacher-agenda"
+          className={cn(panel, "scroll-mt-24 space-y-4")}
+          aria-label="상담 일정"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-xl font-semibold">
               {today ? "오늘 상담" : formatBookingDate(date) + " 상담"}
@@ -350,12 +365,19 @@ function TeacherDesk({
             (sorted.length ? (
               <ul aria-label="날짜별 상담 목록" className="space-y-3">
                 {sorted.map((row) => {
-                  const current = priority(row, clock) === 0;
+                  const rank = priority(row, clock);
+                  const current = rank === 0;
+                  const past = rank === 3;
                   const live = instantBookings.find((ticket) => ticket.bookingId === row.id);
                   return (
                     <li
                       key={row.id}
-                      className={cn("rounded-xl border", current && "border-gold/60 bg-gold/5")}
+                      id={"teacher-booking-" + row.id}
+                      tabIndex={-1}
+                      className={cn(
+                        "scroll-mt-24 rounded-xl border",
+                        current && "border-gold/60 bg-gold/5",
+                      )}
                     >
                       <Link
                         to="/booking/$bookingId"
@@ -375,7 +397,11 @@ function TeacherDesk({
                               current ? "text-gold font-semibold" : "text-muted-foreground",
                             )}
                           >
-                            {current ? "지금 상담 시간" : counselorBookingLabels[row.status]}
+                            {current
+                              ? "지금 상담 시간"
+                              : past
+                                ? "상담 시간 지남"
+                                : counselorBookingLabels[row.status]}
                           </span>
                           <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
                             <span className="sr-only">예약 상세</span>
@@ -405,6 +431,9 @@ function TeacherDesk({
                         canOpen={inbox.data?.startable?.includes(row.id)}
                         bookingId={row.id}
                         status={row.status}
+                        timing={
+                          current ? "current" : past ? "past" : rank === 1 ? "upcoming" : undefined
+                        }
                         roomId={inbox.links.get(row.id)}
                       />
                     </li>

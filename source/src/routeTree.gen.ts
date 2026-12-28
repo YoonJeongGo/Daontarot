@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountSettingsRouteImport } from './routes/account-settings'
 import { Route as AdminRouteImport } from './routes/admin'
-import { Route as AiConversationsRouteImport } from './routes/ai-conversations'
 import { Route as AudioNotesRouteImport } from './routes/audio-notes'
 import { Route as BenefitsRouteImport } from './routes/benefits'
 import { Route as CheckoutRouteImport } from './routes/checkout'
@@ -35,7 +34,6 @@ import { Route as GiftsRouteImport } from './routes/gifts'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as InstantRouteImport } from './routes/instant'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as McpRouteImport } from './routes/mcp'
 import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as MyReviewsRouteImport } from './routes/my-reviews'
 import { Route as MypageRouteImport } from './routes/mypage'
@@ -56,13 +54,10 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StaffLoginRouteImport } from './routes/staff-login'
 import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
 import { Route as SupportRouteImport } from './routes/support'
-import { Route as TarotRouteImport } from './routes/tarot'
 import { Route as TarotistAvailabilityRouteImport } from './routes/tarotist-availability'
 import { Route as TrialDealsRouteImport } from './routes/trial-deals'
 import { Route as VideosRouteImport } from './routes/videos'
 import { Route as WishesRouteImport } from './routes/wishes'
-import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]/list-tools'
-import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as AdminAlertHistoryRouteImport } from './routes/admin.alert-history'
 import { Route as AdminBookingCancelEventsRouteImport } from './routes/admin.booking-cancel-events'
 import { Route as AdminConfigFallbackAlertsRouteImport } from './routes/admin.config-fallback-alerts'
@@ -123,8 +118,6 @@ import { Route as TrialDealsMineRouteImport } from './routes/trial-deals.mine'
 import { Route as VideosIndexRouteImport } from './routes/videos.index'
 import { Route as VideosVideoIdRouteImport } from './routes/videos.$videoId'
 import { Route as VideosHistoryRouteImport } from './routes/videos.history'
-import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
-import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
 import { Route as ApiPublicAvailableSlotsRouteImport } from './routes/api/public/available-slots'
 import { Route as AuthNaverCallbackRouteImport } from './routes/auth.naver.callback'
 import { Route as CommunityPostPostIdRouteImport } from './routes/community.post.$postId'
@@ -152,11 +145,6 @@ const AccountSettingsRoute = AccountSettingsRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AiConversationsRoute = AiConversationsRouteImport.update({
-  id: '/ai-conversations',
-  path: '/ai-conversations',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AudioNotesRoute = AudioNotesRouteImport.update({
@@ -269,11 +257,6 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const McpRoute = McpRouteImport.update({
-  id: '/mcp',
-  path: '/mcp',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const MessagesRoute = MessagesRouteImport.update({
   id: '/messages',
   path: '/messages',
@@ -374,11 +357,6 @@ const SupportRoute = SupportRouteImport.update({
   path: '/support',
   getParentRoute: () => rootRouteImport,
 } as any)
-const TarotRoute = TarotRouteImport.update({
-  id: '/tarot',
-  path: '/tarot',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const TarotistAvailabilityRoute = TarotistAvailabilityRouteImport.update({
   id: '/tarotist-availability',
   path: '/tarotist-availability',
@@ -399,18 +377,6 @@ const WishesRoute = WishesRouteImport.update({
   path: '/wishes',
   getParentRoute: () => rootRouteImport,
 } as any)
-const Char91DotmcpChar93ListToolsRoute =
-  Char91DotmcpChar93ListToolsRouteImport.update({
-    id: '/.mcp/list-tools',
-    path: '/.mcp/list-tools',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const Char91DotwellKnownChar93OauthProtectedResourceRoute =
-  Char91DotwellKnownChar93OauthProtectedResourceRouteImport.update({
-    id: '/.well-known/oauth-protected-resource',
-    path: '/.well-known/oauth-protected-resource',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const AdminAlertHistoryRoute = AdminAlertHistoryRouteImport.update({
   id: '/alert-history',
   path: '/alert-history',
@@ -714,17 +680,6 @@ const VideosHistoryRoute = VideosHistoryRouteImport.update({
   path: '/history',
   getParentRoute: () => VideosRoute,
 } as any)
-const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
-  id: '/.lovable/oauth/consent',
-  path: '/.lovable/oauth/consent',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const Char91DotmcpChar93InvokeToolToolRoute =
-  Char91DotmcpChar93InvokeToolToolRouteImport.update({
-    id: '/.mcp/invoke-tool/$tool',
-    path: '/.mcp/invoke-tool/$tool',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const ApiPublicAvailableSlotsRoute = ApiPublicAvailableSlotsRouteImport.update({
   id: '/api/public/available-slots',
   path: '/api/public/available-slots',
@@ -802,7 +757,6 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account-settings': typeof AccountSettingsRoute
   '/admin': typeof AdminRouteWithChildren
-  '/ai-conversations': typeof AiConversationsRoute
   '/audio-notes': typeof AudioNotesRoute
   '/benefits': typeof BenefitsRoute
   '/checkout': typeof CheckoutRoute
@@ -825,7 +779,6 @@ export interface FileRoutesByFullPath {
   '/help': typeof HelpRoute
   '/instant': typeof InstantRoute
   '/login': typeof LoginRoute
-  '/mcp': typeof McpRoute
   '/messages': typeof MessagesRouteWithChildren
   '/my-reviews': typeof MyReviewsRoute
   '/mypage': typeof MypageRoute
@@ -846,13 +799,10 @@ export interface FileRoutesByFullPath {
   '/staff-login': typeof StaffLoginRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/support': typeof SupportRouteWithChildren
-  '/tarot': typeof TarotRoute
   '/tarotist-availability': typeof TarotistAvailabilityRoute
   '/trial-deals': typeof TrialDealsRouteWithChildren
   '/videos': typeof VideosRouteWithChildren
   '/wishes': typeof WishesRoute
-  '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
-  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/admin/alert-history': typeof AdminAlertHistoryRoute
   '/admin/booking-cancel-events': typeof AdminBookingCancelEventsRoute
   '/admin/config-fallback-alerts': typeof AdminConfigFallbackAlertsRoute
@@ -913,8 +863,6 @@ export interface FileRoutesByFullPath {
   '/questions/': typeof QuestionsIndexRoute
   '/trial-deals/': typeof TrialDealsIndexRoute
   '/videos/': typeof VideosIndexRoute
-  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
-  '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/public/available-slots': typeof ApiPublicAvailableSlotsRoute
   '/auth/naver/callback': typeof AuthNaverCallbackRoute
   '/community/post/$postId': typeof CommunityPostPostIdRoute
@@ -933,7 +881,6 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account-settings': typeof AccountSettingsRoute
   '/admin': typeof AdminRouteWithChildren
-  '/ai-conversations': typeof AiConversationsRoute
   '/audio-notes': typeof AudioNotesRoute
   '/benefits': typeof BenefitsRoute
   '/checkout': typeof CheckoutRoute
@@ -954,7 +901,6 @@ export interface FileRoutesByTo {
   '/help': typeof HelpRoute
   '/instant': typeof InstantRoute
   '/login': typeof LoginRoute
-  '/mcp': typeof McpRoute
   '/messages': typeof MessagesRouteWithChildren
   '/my-reviews': typeof MyReviewsRoute
   '/mypage': typeof MypageRoute
@@ -972,11 +918,8 @@ export interface FileRoutesByTo {
   '/staff-login': typeof StaffLoginRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/support': typeof SupportRouteWithChildren
-  '/tarot': typeof TarotRoute
   '/tarotist-availability': typeof TarotistAvailabilityRoute
   '/wishes': typeof WishesRoute
-  '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
-  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/admin/alert-history': typeof AdminAlertHistoryRoute
   '/admin/booking-cancel-events': typeof AdminBookingCancelEventsRoute
   '/admin/config-fallback-alerts': typeof AdminConfigFallbackAlertsRoute
@@ -1037,8 +980,6 @@ export interface FileRoutesByTo {
   '/questions': typeof QuestionsIndexRoute
   '/trial-deals': typeof TrialDealsIndexRoute
   '/videos': typeof VideosIndexRoute
-  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
-  '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/public/available-slots': typeof ApiPublicAvailableSlotsRoute
   '/auth/naver/callback': typeof AuthNaverCallbackRoute
   '/community/post/$postId': typeof CommunityPostPostIdRoute
@@ -1058,7 +999,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/account-settings': typeof AccountSettingsRoute
   '/admin': typeof AdminRouteWithChildren
-  '/ai-conversations': typeof AiConversationsRoute
   '/audio-notes': typeof AudioNotesRoute
   '/benefits': typeof BenefitsRoute
   '/checkout': typeof CheckoutRoute
@@ -1081,7 +1021,6 @@ export interface FileRoutesById {
   '/help': typeof HelpRoute
   '/instant': typeof InstantRoute
   '/login': typeof LoginRoute
-  '/mcp': typeof McpRoute
   '/messages': typeof MessagesRouteWithChildren
   '/my-reviews': typeof MyReviewsRoute
   '/mypage': typeof MypageRoute
@@ -1102,13 +1041,10 @@ export interface FileRoutesById {
   '/staff-login': typeof StaffLoginRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/support': typeof SupportRouteWithChildren
-  '/tarot': typeof TarotRoute
   '/tarotist-availability': typeof TarotistAvailabilityRoute
   '/trial-deals': typeof TrialDealsRouteWithChildren
   '/videos': typeof VideosRouteWithChildren
   '/wishes': typeof WishesRoute
-  '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
-  '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/admin/alert-history': typeof AdminAlertHistoryRoute
   '/admin/booking-cancel-events': typeof AdminBookingCancelEventsRoute
   '/admin/config-fallback-alerts': typeof AdminConfigFallbackAlertsRoute
@@ -1169,8 +1105,6 @@ export interface FileRoutesById {
   '/questions/': typeof QuestionsIndexRoute
   '/trial-deals/': typeof TrialDealsIndexRoute
   '/videos/': typeof VideosIndexRoute
-  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
-  '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/public/available-slots': typeof ApiPublicAvailableSlotsRoute
   '/auth/naver/callback': typeof AuthNaverCallbackRoute
   '/community/post/$postId': typeof CommunityPostPostIdRoute
@@ -1191,7 +1125,6 @@ export interface FileRouteTypes {
     | '/'
     | '/account-settings'
     | '/admin'
-    | '/ai-conversations'
     | '/audio-notes'
     | '/benefits'
     | '/checkout'
@@ -1214,7 +1147,6 @@ export interface FileRouteTypes {
     | '/help'
     | '/instant'
     | '/login'
-    | '/mcp'
     | '/messages'
     | '/my-reviews'
     | '/mypage'
@@ -1235,13 +1167,10 @@ export interface FileRouteTypes {
     | '/staff-login'
     | '/subscriptions'
     | '/support'
-    | '/tarot'
     | '/tarotist-availability'
     | '/trial-deals'
     | '/videos'
     | '/wishes'
-    | '/.mcp/list-tools'
-    | '/.well-known/oauth-protected-resource'
     | '/admin/alert-history'
     | '/admin/booking-cancel-events'
     | '/admin/config-fallback-alerts'
@@ -1302,8 +1231,6 @@ export interface FileRouteTypes {
     | '/questions/'
     | '/trial-deals/'
     | '/videos/'
-    | '/.lovable/oauth/consent'
-    | '/.mcp/invoke-tool/$tool'
     | '/api/public/available-slots'
     | '/auth/naver/callback'
     | '/community/post/$postId'
@@ -1322,7 +1249,6 @@ export interface FileRouteTypes {
     | '/'
     | '/account-settings'
     | '/admin'
-    | '/ai-conversations'
     | '/audio-notes'
     | '/benefits'
     | '/checkout'
@@ -1343,7 +1269,6 @@ export interface FileRouteTypes {
     | '/help'
     | '/instant'
     | '/login'
-    | '/mcp'
     | '/messages'
     | '/my-reviews'
     | '/mypage'
@@ -1361,11 +1286,8 @@ export interface FileRouteTypes {
     | '/staff-login'
     | '/subscriptions'
     | '/support'
-    | '/tarot'
     | '/tarotist-availability'
     | '/wishes'
-    | '/.mcp/list-tools'
-    | '/.well-known/oauth-protected-resource'
     | '/admin/alert-history'
     | '/admin/booking-cancel-events'
     | '/admin/config-fallback-alerts'
@@ -1426,8 +1348,6 @@ export interface FileRouteTypes {
     | '/questions'
     | '/trial-deals'
     | '/videos'
-    | '/.lovable/oauth/consent'
-    | '/.mcp/invoke-tool/$tool'
     | '/api/public/available-slots'
     | '/auth/naver/callback'
     | '/community/post/$postId'
@@ -1446,7 +1366,6 @@ export interface FileRouteTypes {
     | '/'
     | '/account-settings'
     | '/admin'
-    | '/ai-conversations'
     | '/audio-notes'
     | '/benefits'
     | '/checkout'
@@ -1469,7 +1388,6 @@ export interface FileRouteTypes {
     | '/help'
     | '/instant'
     | '/login'
-    | '/mcp'
     | '/messages'
     | '/my-reviews'
     | '/mypage'
@@ -1490,13 +1408,10 @@ export interface FileRouteTypes {
     | '/staff-login'
     | '/subscriptions'
     | '/support'
-    | '/tarot'
     | '/tarotist-availability'
     | '/trial-deals'
     | '/videos'
     | '/wishes'
-    | '/.mcp/list-tools'
-    | '/.well-known/oauth-protected-resource'
     | '/admin/alert-history'
     | '/admin/booking-cancel-events'
     | '/admin/config-fallback-alerts'
@@ -1557,8 +1472,6 @@ export interface FileRouteTypes {
     | '/questions/'
     | '/trial-deals/'
     | '/videos/'
-    | '/.lovable/oauth/consent'
-    | '/.mcp/invoke-tool/$tool'
     | '/api/public/available-slots'
     | '/auth/naver/callback'
     | '/community/post/$postId'
@@ -1578,7 +1491,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountSettingsRoute: typeof AccountSettingsRoute
   AdminRoute: typeof AdminRouteWithChildren
-  AiConversationsRoute: typeof AiConversationsRoute
   AudioNotesRoute: typeof AudioNotesRoute
   BenefitsRoute: typeof BenefitsRoute
   CheckoutRoute: typeof CheckoutRoute
@@ -1601,7 +1513,6 @@ export interface RootRouteChildren {
   HelpRoute: typeof HelpRoute
   InstantRoute: typeof InstantRoute
   LoginRoute: typeof LoginRoute
-  McpRoute: typeof McpRoute
   MessagesRoute: typeof MessagesRouteWithChildren
   MyReviewsRoute: typeof MyReviewsRoute
   MypageRoute: typeof MypageRoute
@@ -1622,13 +1533,10 @@ export interface RootRouteChildren {
   StaffLoginRoute: typeof StaffLoginRoute
   SubscriptionsRoute: typeof SubscriptionsRoute
   SupportRoute: typeof SupportRouteWithChildren
-  TarotRoute: typeof TarotRoute
   TarotistAvailabilityRoute: typeof TarotistAvailabilityRoute
   TrialDealsRoute: typeof TrialDealsRouteWithChildren
   VideosRoute: typeof VideosRouteWithChildren
   WishesRoute: typeof WishesRoute
-  Char91DotmcpChar93ListToolsRoute: typeof Char91DotmcpChar93ListToolsRoute
-  Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   AdminAccountRequestsRoute: typeof AdminAccountRequestsRoute
   AdminBenefitGiftsRoute: typeof AdminBenefitGiftsRoute
   AdminBenefitsRoute: typeof AdminBenefitsRoute
@@ -1661,8 +1569,6 @@ export interface RootRouteChildren {
   PaymentsFailRoute: typeof PaymentsFailRoute
   PaymentsHistoryRoute: typeof PaymentsHistoryRoute
   PaymentsSuccessRoute: typeof PaymentsSuccessRoute
-  DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
-  Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiPublicAvailableSlotsRoute: typeof ApiPublicAvailableSlotsRoute
   AuthNaverCallbackRoute: typeof AuthNaverCallbackRoute
   ApiInternalPaymentsSandboxReconcileRoute: typeof ApiInternalPaymentsSandboxReconcileRoute
@@ -1697,13 +1603,6 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/ai-conversations': {
-      id: '/ai-conversations'
-      path: '/ai-conversations'
-      fullPath: '/ai-conversations'
-      preLoaderRoute: typeof AiConversationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/audio-notes': {
@@ -1860,13 +1759,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/mcp': {
-      id: '/mcp'
-      path: '/mcp'
-      fullPath: '/mcp'
-      preLoaderRoute: typeof McpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/messages': {
       id: '/messages'
       path: '/messages'
@@ -2007,13 +1899,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SupportRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/tarot': {
-      id: '/tarot'
-      path: '/tarot'
-      fullPath: '/tarot'
-      preLoaderRoute: typeof TarotRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/tarotist-availability': {
       id: '/tarotist-availability'
       path: '/tarotist-availability'
@@ -2040,20 +1925,6 @@ declare module '@tanstack/react-router' {
       path: '/wishes'
       fullPath: '/wishes'
       preLoaderRoute: typeof WishesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/.mcp/list-tools': {
-      id: '/.mcp/list-tools'
-      path: '/.mcp/list-tools'
-      fullPath: '/.mcp/list-tools'
-      preLoaderRoute: typeof Char91DotmcpChar93ListToolsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/.well-known/oauth-protected-resource': {
-      id: '/.well-known/oauth-protected-resource'
-      path: '/.well-known/oauth-protected-resource'
-      fullPath: '/.well-known/oauth-protected-resource'
-      preLoaderRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/admin/alert-history': {
@@ -2476,20 +2347,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VideosHistoryRouteImport
       parentRoute: typeof VideosRoute
     }
-    '/.lovable/oauth/consent': {
-      id: '/.lovable/oauth/consent'
-      path: '/.lovable/oauth/consent'
-      fullPath: '/.lovable/oauth/consent'
-      preLoaderRoute: typeof DotlovableOauthConsentRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/.mcp/invoke-tool/$tool': {
-      id: '/.mcp/invoke-tool/$tool'
-      path: '/.mcp/invoke-tool/$tool'
-      fullPath: '/.mcp/invoke-tool/$tool'
-      preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/available-slots': {
       id: '/api/public/available-slots'
       path: '/api/public/available-slots'
@@ -2760,7 +2617,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountSettingsRoute: AccountSettingsRoute,
   AdminRoute: AdminRouteWithChildren,
-  AiConversationsRoute: AiConversationsRoute,
   AudioNotesRoute: AudioNotesRoute,
   BenefitsRoute: BenefitsRoute,
   CheckoutRoute: CheckoutRoute,
@@ -2783,7 +2639,6 @@ const rootRouteChildren: RootRouteChildren = {
   HelpRoute: HelpRoute,
   InstantRoute: InstantRoute,
   LoginRoute: LoginRoute,
-  McpRoute: McpRoute,
   MessagesRoute: MessagesRouteWithChildren,
   MyReviewsRoute: MyReviewsRoute,
   MypageRoute: MypageRoute,
@@ -2804,14 +2659,10 @@ const rootRouteChildren: RootRouteChildren = {
   StaffLoginRoute: StaffLoginRoute,
   SubscriptionsRoute: SubscriptionsRoute,
   SupportRoute: SupportRouteWithChildren,
-  TarotRoute: TarotRoute,
   TarotistAvailabilityRoute: TarotistAvailabilityRoute,
   TrialDealsRoute: TrialDealsRouteWithChildren,
   VideosRoute: VideosRouteWithChildren,
   WishesRoute: WishesRoute,
-  Char91DotmcpChar93ListToolsRoute: Char91DotmcpChar93ListToolsRoute,
-  Char91DotwellKnownChar93OauthProtectedResourceRoute:
-    Char91DotwellKnownChar93OauthProtectedResourceRoute,
   AdminAccountRequestsRoute: AdminAccountRequestsRoute,
   AdminBenefitGiftsRoute: AdminBenefitGiftsRoute,
   AdminBenefitsRoute: AdminBenefitsRoute,
@@ -2844,8 +2695,6 @@ const rootRouteChildren: RootRouteChildren = {
   PaymentsFailRoute: PaymentsFailRoute,
   PaymentsHistoryRoute: PaymentsHistoryRoute,
   PaymentsSuccessRoute: PaymentsSuccessRoute,
-  DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
-  Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiPublicAvailableSlotsRoute: ApiPublicAvailableSlotsRoute,
   AuthNaverCallbackRoute: AuthNaverCallbackRoute,
   ApiInternalPaymentsSandboxReconcileRoute:

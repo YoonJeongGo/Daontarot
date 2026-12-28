@@ -1,5 +1,15 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Moon, LogOut, Home, Search, Sparkles, LifeBuoy, UserRound } from "lucide-react";
+import {
+  Moon,
+  LogOut,
+  Home,
+  Radio,
+  CalendarDays,
+  MessagesSquare,
+  UserRound,
+  CalendarCheck,
+  LayoutDashboard,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
@@ -10,14 +20,24 @@ import { DesktopSiteLinks, SiteMenu } from "./site-menu";
 
 const mobileItems = [
   { to: "/", label: "홈", icon: Home },
-  { to: "/counselors", label: "상담사", icon: Search },
-  { to: "/tarot", label: "AI 타로", icon: Sparkles },
-  { to: "/support", label: "고객센터", icon: LifeBuoy },
+  { to: "/instant", label: "실시간", icon: Radio },
+  { to: "/consult", label: "예약 상담", icon: CalendarDays },
+  { to: "/messages", label: "문의 채팅", icon: MessagesSquare },
   { to: "/mypage", label: "마이", icon: UserRound },
 ] as const;
 
-export function SiteHeader() {
+const teacherItems = [
+  { to: "/counselor-dashboard", label: "상담실", icon: LayoutDashboard },
+  { to: "/counselor-bookings", label: "담당 예약", icon: CalendarCheck },
+  { to: "/tarotist-availability", label: "일정 관리", icon: CalendarDays },
+  { to: "/messages", label: "고객 문의", icon: MessagesSquare },
+  { to: "/mypage", label: "마이", icon: UserRound },
+] as const;
+
+// Navigation context is local to a staff page. Authorization is checked by each destination.
+export function SiteHeader({ teacherPage = false }: { teacherPage?: boolean } = {}) {
   const { user, signOut, loading } = useAuth();
+  const workspace = teacherPage && !!user;
   const [signingOut, setSigningOut] = useState(false);
   const navigate = useNavigate();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -74,7 +94,7 @@ export function SiteHeader() {
             </span>
           </Link>
 
-          <DesktopSiteLinks />
+          <DesktopSiteLinks workspace={workspace} />
 
           {!loading && user && (
             <div className="hidden items-center gap-2 xl:flex">
@@ -93,8 +113,12 @@ export function SiteHeader() {
 
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {!loading && !user && (
-              <Button variant="gold" size="sm" className="hidden md:inline-flex" asChild>
-                <Link to="/login">회원가입 · 로그인</Link>
+              <Button variant="gold" size="sm" className="min-h-11 px-2 md:px-3" asChild>
+                <Link to="/login" aria-label="회원가입 · 로그인">
+                  <span>
+                    <span className="hidden md:inline">회원가입 · </span>로그인
+                  </span>
+                </Link>
               </Button>
             )}
             <NotificationsBell />
@@ -111,11 +135,11 @@ export function SiteHeader() {
           paddingRight: "env(safe-area-inset-right, 0px)",
         }}
       >
-        {mobileItems.map(({ to, label, icon: Icon }) => (
+        {(workspace ? teacherItems : mobileItems).map(({ to, label, icon: Icon }) => (
           <Link
             key={to}
             to={to}
-            activeOptions={{ exact: to === "/" }}
+            activeOptions={{ exact: to === "/", includeSearch: false }}
             activeProps={{ className: "text-gold bg-gold/10", "aria-current": "page" }}
             className="min-h-16 min-w-0 flex flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"
           >

@@ -78,8 +78,12 @@ export function useCommunityLoad<T>(
       channel?.close();
     };
   }, [enabled, listen, reload]);
+  // Keep the identity check internal. React treats "key" specially when consumers spread props.
+  const current = enabled && state.key === key;
   return {
-    ...(enabled && state.key === key ? state : { key, data: null, loading: enabled, error: null }),
+    data: current ? state.data : null,
+    loading: current ? state.loading : enabled,
+    error: current ? state.error : null,
     reload,
   };
 }

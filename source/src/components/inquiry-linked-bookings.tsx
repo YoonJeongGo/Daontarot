@@ -63,6 +63,7 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
             booking &&
             !booking.is_instant &&
             (booking.status === "pending_payment" || booking.status === "confirmed");
+          const withinCancellationWindow = cancellable && getHoursUntilStart(booking) >= 24;
           return (
             <li key={id} className="space-y-1" data-testid={`inquiry-linked-booking-${id}`}>
               {booking && (
@@ -105,7 +106,7 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={cancel.cancelling || !(getHoursUntilStart(booking) >= 24)}
+                    disabled={cancel.cancelling || !withinCancellationWindow}
                     onClick={(event) => {
                       const button = event.currentTarget;
                       returnTo.current = {
@@ -121,6 +122,14 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
                   </Button>
                 )}
               </div>
+              {cancellable && !withinCancellationWindow && (
+                <p className="text-xs text-muted-foreground">
+                  예약 취소는 상담 시작 24시간 전까지 가능해요.{" "}
+                  <Link to="/support" className="underline">
+                    취소 문의
+                  </Link>
+                </p>
+              )}
             </li>
           );
         })}

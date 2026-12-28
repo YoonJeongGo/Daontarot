@@ -11,24 +11,54 @@ const mainLinks = {
   messages: { to: "/messages", label: "문의 채팅" },
   community: { to: "/community", label: "커뮤니티" },
   questions: { to: "/questions", label: "고민 Q&A" },
-  tarot: { to: "/tarot", label: "AI 타로" },
+  mypage: { to: "/mypage", label: "내 예약 · 마이" },
   support: { to: "/support", label: "고객센터" },
 } as const;
 
-export function DesktopSiteLinks() {
+const workspaceLinks = [
+  { to: "/counselor-dashboard", label: "선생님 상담실" },
+  { to: "/counselor-bookings", label: "담당 예약" },
+  { to: "/tarotist-availability", label: "일정 관리" },
+  { to: "/messages", label: "고객 문의" },
+  { to: "/counselor-profile", label: "소개 관리" },
+  mainLinks.mypage,
+  mainLinks.support,
+] as const;
+
+export function DesktopSiteLinks({ workspace = false }: { workspace?: boolean }) {
+  const items = workspace ? workspaceLinks : Object.values(mainLinks);
+  const compact = workspace
+    ? workspaceLinks.slice(0, 4)
+    : [mainLinks.instant, mainLinks.consult, mainLinks.messages, mainLinks.mypage];
   return (
-    <nav aria-label="주 메뉴" className="hidden xl:flex items-center gap-1">
-      {Object.values(mainLinks).map((item) => (
-        <Link
-          key={item.to}
-          to={item.to}
-          className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground hover:text-gold whitespace-nowrap"
-          activeProps={{ className: "text-gold" }}
-        >
-          {item.label}
-        </Link>
-      ))}
-    </nav>
+    <>
+      <nav aria-label="빠른 메뉴" className="hidden md:flex xl:hidden items-center">
+        {compact.map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            activeOptions={{ includeSearch: false }}
+            className="inline-flex min-h-11 items-center px-2 text-sm whitespace-nowrap text-muted-foreground hover:text-gold"
+            activeProps={{ className: "text-gold" }}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+      <nav aria-label="주 메뉴" className="hidden xl:flex items-center gap-1">
+        {items.map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            activeOptions={{ includeSearch: false }}
+            className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground hover:text-gold whitespace-nowrap"
+            activeProps={{ className: "text-gold" }}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+    </>
   );
 }
 
@@ -51,7 +81,6 @@ const sections = [
       { to: "/search", label: "통합검색" },
       mainLinks.community,
       mainLinks.questions,
-      mainLinks.tarot,
       { to: "/play", label: "다온 놀이터" },
       { to: "/videos", label: "영상" },
     ],
@@ -59,7 +88,7 @@ const sections = [
   {
     title: "내 메뉴와 혜택",
     links: [
-      { to: "/mypage", label: "마이페이지" },
+      mainLinks.mypage,
       { to: "/benefits", label: "출석·혜택" },
       { to: "/benefits", search: { view: "coupons" }, label: "쿠폰함" },
       { to: "/trial-deals", label: "특가" },
@@ -70,9 +99,10 @@ const sections = [
     title: "이용 안내",
     links: [
       mainLinks.support,
-      { to: "/pricing", label: "요금제" },
+      { to: "/pricing", label: "상담 요금 안내" },
       { to: "/counselor-apply", label: "상담사 입점 신청" },
       { to: "/staff-login", label: "상담사·운영자 로그인" },
+      { to: "/counselor-dashboard", label: "선생님 상담실" },
     ],
   },
 ] as const;

@@ -496,7 +496,7 @@ function AvailabilityWorkspace({
   if (authLoading || loading) {
     return (
       <div className="min-h-screen flex flex-col">
-        <SiteHeader />
+        <SiteHeader teacherPage />
         <main className="flex-1 flex items-center justify-center">
           <Loader2 className="h-6 w-6 animate-spin text-gold" />
         </main>
@@ -508,7 +508,7 @@ function AvailabilityWorkspace({
   if (loadError || !tarotist || tarotist.ownerId !== ownerId) {
     return (
       <div className="min-h-screen flex flex-col">
-        <SiteHeader />
+        <SiteHeader teacherPage />
         <main className="flex-1 container mx-auto px-4 py-12 max-w-2xl">
           <div className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-8 text-center">
             <h1 className="font-display text-2xl font-semibold mb-3">
@@ -571,7 +571,7 @@ function AvailabilityWorkspace({
   if (reviewsOnly)
     return (
       <div className="min-h-screen flex flex-col">
-        <SiteHeader />
+        <SiteHeader teacherPage />
         <main className="flex-1 container mx-auto max-w-3xl px-4 py-12 space-y-5">
           <h1 className="break-words text-2xl font-semibold">{tarotist.name} · 담당 후기</h1>
           {profiles.length > 1 && (
@@ -594,7 +594,7 @@ function AvailabilityWorkspace({
 
   return (
     <div className="min-h-screen flex flex-col">
-      <SiteHeader />
+      <SiteHeader teacherPage />
       <main className="flex-1 container mx-auto px-4 py-12 max-w-3xl">
         {profiles.length > 1 && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-2">

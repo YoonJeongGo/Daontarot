@@ -20,9 +20,6 @@ export default tseslint.config(
       "playwright-report",
       "src/routeTree.gen.ts",
       "src/integrations/supabase/**",
-      "src/routes/mcp.ts",
-      "src/routes/[[]*.mcp[]]/**",
-      "src/routes/[[]*.well-known[]]/oauth-protected-resource.ts",
     ],
   },
   {

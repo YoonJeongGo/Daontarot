@@ -1,6 +1,6 @@
 import { BookingConnectionFailure } from "@/components/reserve/booking-connection-failure";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { addMonths, eachDayOfInterval, endOfMonth, format } from "date-fns";
 import {
@@ -262,13 +262,14 @@ function ConsultContent({
   const [name, setName] = useState("");
   const savedName = useRef("");
   const nameEdited = useRef(false);
+  const profileUserId = user?.id;
   useEffect(() => {
-    if (!user) return;
+    if (!profileUserId) return;
     let current = true;
     void supabase
       .from("profiles")
       .select("display_name")
-      .eq("user_id", user.id)
+      .eq("user_id", profileUserId)
       .maybeSingle()
       .then(({ data }) => {
         if (current && active.current && data?.display_name) {
@@ -279,7 +280,7 @@ function ConsultContent({
     return () => {
       current = false;
     };
-  }, [user?.id]);
+  }, [profileUserId]);
   const [submitting, setSubmitting] = useState(false);
   const [restrictedTarotist, setRestrictedTarotist] = useState<string | null>(null);
   const [availability, setAvailability] = useState<Availability[]>([]);
@@ -393,26 +394,26 @@ function ConsultContent({
     }
   }, [selected, lastTarotistKey]);
 
-  // 사용자가 모션 감소를 선호하면 즉시 스크롤(애니메이션 제거)
-  const prefersReducedMotion = (): boolean => {
-    if (typeof window === "undefined" || !window.matchMedia) return false;
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  };
-
   // 자동 선택된 카드로 스크롤·포커스 이동 + aria-live 안내
-  const focusTarotistCard = (id: string) => {
-    const node = tarotistCardRefs.current[id];
-    if (!node) return;
-    const behavior: ScrollBehavior = prefersReducedMotion() ? "auto" : "smooth";
-    requestAnimationFrame(() => {
-      node.scrollIntoView({ behavior, block: "center" });
-      node.focus({ preventScroll: true });
-      const t = tarotists.find((x) => x.id === id);
-      if (t) {
-        setTarotistAnnouncement(`${t.name} 타로 선생님이 자동으로 선택되어 포커스가 이동했어요.`);
-      }
-    });
-  };
+  const focusTarotistCard = useCallback(
+    (id: string) => {
+      const node = tarotistCardRefs.current[id];
+      if (!node) return;
+      const behavior: ScrollBehavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")
+        .matches
+        ? "auto"
+        : "smooth";
+      requestAnimationFrame(() => {
+        node.scrollIntoView({ behavior, block: "center" });
+        node.focus({ preventScroll: true });
+        const t = tarotists.find((x) => x.id === id);
+        if (t) {
+          setTarotistAnnouncement(`${t.name} 타로 선생님이 자동으로 선택되어 포커스가 이동했어요.`);
+        }
+      });
+    },
+    [tarotists],
+  );
 
   // '선택 초기화' — 범위에 따라 현재 계정만 또는 게스트 포함 전체를 정리한다.
   const resetLastTarotist = (scope: "current" | "all") => {
@@ -465,7 +466,7 @@ function ConsultContent({
     if (!node) return;
     didAutoFocusRef.current = true;
     focusTarotistCard(effectivePrefillId);
-  }, [effectivePrefillId, loadingList, tarotists]);
+  }, [effectivePrefillId, loadingList, focusTarotistCard]);
 
   // BLOCKING status 목록 로드 (app_settings)
   useEffect(() => {
@@ -872,9 +873,18 @@ function ConsultContent({
             )}
           </div>
           <ol aria-label="예약 단계" className="flex flex-wrap gap-3 text-sm text-muted-foreground">
-            <li>1 선생님 선택</li>
-            <li>2 날짜·시간</li>
-            <li>3 예약 접수</li>
+            {["선생님 선택", "날짜·시간", "예약 접수"].map((step, i) => {
+              const current = !selectedTarotist ? 0 : !selectedDate || !selectedTime ? 1 : 2;
+              return (
+                <li
+                  key={step}
+                  aria-current={i === current ? "step" : undefined}
+                  className={i === current ? "font-semibold text-gold" : undefined}
+                >
+                  {i + 1} {step}
+                </li>
+              );
+            })}
           </ol>
         </div>
 
@@ -925,9 +935,12 @@ function ConsultContent({
             </div>
 
             {offerError && (
-              <Button variant="outline" onClick={() => refreshOffers((value) => value + 1)}>
-                예약 옵션 다시 불러오기
-              </Button>
+              <div role="alert" className="space-y-3">
+                <p>선생님 목록을 불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.</p>
+                <Button variant="outline" onClick={() => refreshOffers((value) => value + 1)}>
+                  예약 옵션 다시 불러오기
+                </Button>
+              </div>
             )}
             {loadingList ? (
               <div className="flex justify-center py-10">
@@ -935,6 +948,14 @@ function ConsultContent({
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {!offerError && tarotists.length === 0 && (
+                  <div className="col-span-full space-y-3 rounded-2xl border p-5">
+                    <p role="status">지금 예약을 받는 선생님이 없어요.</p>
+                    <Button variant="outlineGold" asChild>
+                      <Link to="/instant">실시간 접수 확인</Link>
+                    </Button>
+                  </div>
+                )}
                 {tarotists.map((t) => (
                   <button
                     key={t.id}
@@ -981,42 +1002,56 @@ function ConsultContent({
             )}
           </section>
 
-          <section className="mb-8 space-y-3" aria-labelledby="consult-party-heading">
-            <h2 id="consult-party-heading" className="text-xl font-semibold">
-              상담 인원
-            </h2>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="상담 인원">
-              {offer.partySizes.map((count) => (
-                <Button
-                  key={count}
-                  type="button"
-                  variant={partySize === count ? "default" : "outline"}
-                  aria-pressed={partySize === count}
-                  onClick={() => {
-                    setPartySize(count);
-                    retainSelection({ partySize: count });
-                  }}
-                >
-                  {count}명
-                </Button>
-              ))}
-            </div>
-            {!offer.partySizes.length && <p role="status">현재 예약을 접수하지 않습니다.</p>}
-            {!validParty && offer.partySizes.length > 0 && (
-              <p role="alert" className="text-sm text-destructive">
-                상담 인원을 다시 선택해 주세요.
+          {selectedTarotist && (
+            <section className="mb-8 space-y-3" aria-labelledby="consult-party-heading">
+              <h2 id="consult-party-heading" className="text-xl font-semibold">
+                상담 인원
+              </h2>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="상담 인원">
+                {offer.partySizes.map((count) => (
+                  <Button
+                    key={count}
+                    type="button"
+                    variant={partySize === count ? "default" : "outline"}
+                    aria-pressed={partySize === count}
+                    onClick={() => {
+                      setPartySize(count);
+                      retainSelection({ partySize: count });
+                    }}
+                  >
+                    {count}명
+                  </Button>
+                ))}
+              </div>
+              {!offer.partySizes.length && <p role="status">현재 예약을 접수하지 않습니다.</p>}
+              {!validParty && offer.partySizes.length > 0 && (
+                <p role="alert" className="text-sm text-destructive">
+                  상담 인원을 다시 선택해 주세요.
+                </p>
+              )}
+              <p className="text-sm" aria-live="polite">
+                {BOOKING_DURATION_MIN}분 ·{" "}
+                {totalPrice === null ? "금액 확인 필요" : `${totalPrice.toLocaleString()}원`}
               </p>
-            )}
-            <p className="text-sm" aria-live="polite">
-              {BOOKING_DURATION_MIN}분 ·{" "}
-              {totalPrice === null ? "금액 확인 필요" : `${totalPrice.toLocaleString()}원`}
-            </p>
-            {selected && (
-              <a href={consultProfileReturn(publicSelection)} className="inline-block underline">
-                선생님 상세
-              </a>
-            )}
-          </section>
+              {selected && (
+                <div className="flex flex-wrap gap-x-5">
+                  <a
+                    href={consultProfileReturn(publicSelection)}
+                    className="inline-flex min-h-11 items-center underline"
+                  >
+                    선생님 상세
+                  </a>
+                  <Link
+                    to="/messages"
+                    search={{ counselorId: selected }}
+                    className="inline-flex min-h-11 items-center text-gold underline"
+                  >
+                    예약 전 문의 채팅
+                  </Link>
+                </div>
+              )}
+            </section>
+          )}
           {/* Step 2: 날짜/시간 */}
           {selectedTarotist && (
             <div className="mb-8">
@@ -1469,7 +1504,7 @@ function ConsultContent({
                     >
                       로그인
                     </Link>
-                    하면 예약을 진행할 수 있어요.
+                    후 선택한 시간과 인원을 확인하고 예약하세요.
                   </p>
                 )}
                 <Button
@@ -1490,7 +1525,8 @@ function ConsultContent({
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <>
-                      예약 접수하기 <ArrowRight className="h-4 w-4" />
+                      {user ? "예약 접수하기" : "로그인 후 예약 접수하기"}{" "}
+                      <ArrowRight className="h-4 w-4" />
                     </>
                   )}
                 </Button>

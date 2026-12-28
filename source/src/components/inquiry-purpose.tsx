@@ -112,6 +112,11 @@ export function InquiryPurposeStart({
               }}
             />
             <PurposeNotice kind={purpose} />
+            {!purpose && (
+              <p className="text-sm text-muted-foreground">
+                문의 목적을 선택하면 대화를 열 수 있어요.
+              </p>
+            )}
             {inboxSearch.chat15Party && purpose === "booking_availability" && (
               <p>문의할 조건 · 채팅 상담 15분 · {inboxSearch.chat15Party}명</p>
             )}
@@ -126,7 +131,7 @@ export function InquiryPurposeStart({
               disabled={mutation.pending || !purpose}
               onClick={start}
             >
-              {existing ? "대화 다시 확인" : "문의하기"}
+              {mutation.pending ? "대화 확인 중" : existing ? "대화 다시 확인" : "문의하기"}
             </Button>
             {existing && (
               <div

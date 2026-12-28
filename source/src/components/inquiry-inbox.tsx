@@ -68,6 +68,11 @@ export function InquiryInboxList({
     event.preventDefault();
     onStateChange({ ...state, query: query.trim(), page: 1, position: 0 });
   };
+  const filtered = !!state.query || state.status !== "all";
+  const resetFilters = () => {
+    setQuery("");
+    onStateChange({ ...state, query: "", status: "all", page: 1, position: 0 });
+  };
   return (
     <div className="space-y-5">
       {children}
@@ -111,17 +116,34 @@ export function InquiryInboxList({
           </Button>
         ))}
       </nav>
-      <p role="status" className="text-xs text-muted-foreground">
-        {inquiryConnectionLabel(connection)}
-        {result.loading && !data && " · 문의 목록 조회 중"}
-        {data && ` · 대화방 ${data.total}개`}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <p role="status" className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {inquiryConnectionLabel(connection)}
+          {state.query && ` · ‘${state.query}’ 검색 결과`}
+          {result.loading && !data && " · 문의 목록 조회 중"}
+          {data && ` · 대화방 ${data.total}개`}
+        </p>
+        {filtered && (
+          <Button type="button" variant="link" size="sm" onClick={resetFilters}>
+            검색·필터 초기화
+          </Button>
+        )}
+      </div>
       {result.error && <CatalogFailure message={result.error} retry={result.reload} />}
       {data && (
         <>
           <div className="space-y-3">
             {!data.items.length ? (
-              <p className="rounded-xl border p-5">조건에 맞는 대화가 없어요.</p>
+              <div className="space-y-2 rounded-xl border p-5">
+                <p>조건에 맞는 대화가 없어요.</p>
+                <p className="text-sm text-muted-foreground">
+                  {filtered
+                    ? "검색·필터를 초기화하면 전체 대화를 볼 수 있어요."
+                    : state.counselorId
+                      ? "위에서 문의 목적을 선택하고 문의하기를 눌러주세요."
+                      : "선생님 찾기에서 원하는 선생님을 선택해 첫 문의를 시작해 보세요."}
+                </p>
+              </div>
             ) : (
               data.items.map((room) => (
                 <article

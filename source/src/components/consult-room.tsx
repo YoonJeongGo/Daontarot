@@ -197,6 +197,7 @@ function Conversation({
   const editor = useRef<HTMLTextAreaElement>(null);
   const sync = useRef<ReturnType<typeof createRoomSync> | null>(null);
   const attempt = useRef<Extract<RoomCommand, { action: "send" }> | null>(null);
+  const refreshRoom = useCallback(() => sync.current?.refresh(), []);
   const markRead = useCallback((through: number) => sync.current?.acknowledge(through), []);
   const scroll = useInquiryScroll(data?.messages ?? empty, markRead);
   const { jumpToLatest } = scroll;
@@ -354,7 +355,7 @@ function Conversation({
   }
   function send() {
     const body = draft.trim();
-    if (!body || body.length > ROOM_BODY_LIMIT || busy) return;
+    if (!body || body.length > ROOM_BODY_LIMIT || busy || offline || expired) return;
     if (attempt.current?.body !== body)
       attempt.current = { action: "send", nonce: crypto.randomUUID(), body };
     submit(attempt.current);
@@ -470,8 +471,8 @@ function Conversation({
                   <AlertDialogHeader>
                     <AlertDialogTitle>상담을 종료할까요?</AlertDialogTitle>
                     <AlertDialogDescription>
-                      {draft.trim() && "보내지 않은 메시지가 사라져요. "}
-                      종료하면 대화와 상담 기록은 읽을 수만 있어요.
+                      {draft.trim() && "보내지 않은 메시지가 사라져요. "}두 분의 채팅과 통화가 모두
+                      끝나요. 종료하면 대화와 상담 기록은 읽을 수만 있어요.
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -488,10 +489,20 @@ function Conversation({
             )}
           </div>
         )}
+        {canChat && remaining <= 60 && (
+          <p role="status" className="mt-1 px-1 text-sm font-semibold text-gold">
+            1분 이내에 상담이 끝나요.{!compact && !offline && " 작성 중인 메시지를 보내 주세요."}
+          </p>
+        )}
       </header>
       {canChat && !offline && (
         <div className={compact ? "shrink-0 max-h-[22%] overflow-y-auto" : "shrink-0"}>
-          <RoomCall bookingId={bookingId} actorId={actorId} role={data.role} />
+          <RoomCall
+            bookingId={bookingId}
+            actorId={actorId}
+            role={data.role}
+            onAccessChanged={refreshRoom}
+          />
         </div>
       )}
       {offline && (
@@ -499,7 +510,9 @@ function Conversation({
           className="flex items-center justify-between gap-2 bg-accent px-3 text-sm"
           role="alert"
         >
-          연결을 다시 확인하고 있어요.
+          {canChat
+            ? "연결을 확인 중이에요. 연결되면 메시지를 보내 주세요."
+            : "연결을 다시 확인하고 있어요."}
           <Button size="sm" variant="ghost" onClick={() => sync.current?.refresh()}>
             새로고침
           </Button>
@@ -538,11 +551,20 @@ function Conversation({
                   ? date.format(openAt) + " · " + clock.format(openAt) + " (한국 시간)"
                   : data.peerJoined
                     ? peer + "이 먼저 입장했어요."
-                    : "지금 입장할 수 있어요."}
+                    : expired
+                      ? "입장 가능 여부를 확인하고 있어요."
+                      : "지금 입장할 수 있어요."}
               </p>
             )}
             {data.stage === "upcoming" ? (
-              <p>예약 시각이 되면 입장 버튼이 나타나요.</p>
+              <>
+                <p>예약 시각이 되면 입장 버튼이 나타나요.</p>
+                {!expired && remaining <= 3600 && (
+                  <p className="text-sm font-medium tabular-nums text-gold">
+                    입장까지 {two(Math.floor(remaining / 60))}:{two(remaining % 60)}
+                  </p>
+                )}
+              </>
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-2">
@@ -572,8 +594,14 @@ function Conversation({
                     disabled={expired || busy || offline}
                     onClick={() => submit({ action: "join" })}
                   >
-                    상담방 입장
+                    {busy ? "입장 확인 중…" : "상담방 입장"}
                   </Button>
+                )}
+                {!expired && !data.joined && (
+                  <p className="text-sm text-muted-foreground">
+                    두 분이 입장하면 대화를 시작할 수 있어요. 늦게 입장하면 상담 시간이 짧아질 수
+                    있어요.
+                  </p>
                 )}
                 {instant && !teacher && data.joined && !data.peerJoined && (
                   <div className="space-y-2 text-left text-sm leading-relaxed text-muted-foreground">

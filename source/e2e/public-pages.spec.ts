@@ -87,9 +87,9 @@ test("a visitor can reveal today's card on the home page without logging in", as
   await today.getByRole("button", { name: "오늘의 카드 뽑기" }).press("Enter");
   await expect(today.getByRole("status")).toContainText("한국시간 기준");
   await expect(today.getByRole("heading", { level: 3 })).toBeVisible();
-  await expect(today.getByRole("link", { name: "AI 타로 시작하기" })).toHaveAttribute(
+  await expect(today.getByRole("link", { name: "선생님 찾기" })).toHaveAttribute(
     "href",
-    "/tarot",
+    "/counselors",
   );
   await today.getByRole("button", { name: "카드 메시지 닫기" }).click();
   await expect(today.getByRole("heading", { level: 3 })).toHaveCount(0);

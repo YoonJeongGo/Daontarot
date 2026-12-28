@@ -44,7 +44,7 @@ export function CounselorProfileManagementPage() {
   const search = Route.useSearch();
   return (
     <div className="flex min-h-screen flex-col">
-      <SiteHeader />
+      <SiteHeader teacherPage />
       <main className="container mx-auto max-w-3xl flex-1 space-y-7 px-4 py-10">
         <h1 className="font-display text-3xl font-semibold">상담사 소개 관리</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
