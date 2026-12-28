@@ -1,5 +1,8 @@
 @import "tailwindcss" source(none);
 @source "../src";
+@source not "../src/test";
+@source not "../src/**/*.test.{ts,tsx}";
+@source not "../src/server/synthetic-*-asset.server.ts";
 @import "tw-animate-css";
 
 html {

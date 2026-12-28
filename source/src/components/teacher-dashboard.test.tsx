@@ -39,7 +39,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 vi.mock("@/components/instant-consult", () => ({
   InstantConsole: ({ counselorId }: { counselorId: string }) => <p>실시간 접수 {counselorId}</p>,
 }));
-vi.mock("@/components/consult-room", () => ({
+vi.mock("@/components/consult-room-link", () => ({
   ConsultRoomLink: ({ bookingId, archived }: { bookingId: string; archived?: boolean }) => (
     <a href={"/consult-room/" + bookingId}>{archived ? "대화 내역 보기" : "상담 채팅방"}</a>
   ),

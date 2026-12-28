@@ -25,7 +25,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("./site-header", () => ({ SiteHeader: () => null }));
 vi.mock("./site-footer", () => ({ SiteFooter: () => null }));
-vi.mock("./consult-room", () => ({
+vi.mock("./consult-room-link", () => ({
   ConsultRoomLink: ({ bookingId }: { bookingId: string }) => (
     <a href={"/consult-room/" + bookingId}>상담방</a>
   ),

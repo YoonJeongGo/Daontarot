@@ -27,10 +27,34 @@ export default defineConfig({
     },
   },
   vite: {
+    // Separate stable browser dependencies from the frequently changing route manifest.
+    // Do not apply these chunks to Nitro's Worker build.
+    environments: {
+      client: {
+        build: {
+          rollupOptions: {
+            output: {
+              manualChunks(id) {
+                const file = id.replaceAll("\\", "/");
+                if (/\/node_modules\/(react|react-dom|scheduler)\//.test(file)) return "react";
+                if (
+                  /\/node_modules\/@tanstack\/(react-router|router-core|history|react-query|query-core)\//.test(
+                    file,
+                  )
+                )
+                  return "router-query";
+                if (file.includes("/node_modules/@supabase/")) return "supabase";
+                if (file.includes("/node_modules/zod/")) return "validation";
+              },
+            },
+          },
+        },
+      },
+    },
     server: {
       fs: {
         strict: true,
-        // Preserve the installed Vite defaults, then deny only the two synthetic
+        // Preserve the installed Vite defaults, then deny only the synthetic
         // sample files. SSR imports still resolve; browser source/raw URLs must not.
         deny: [
           ".env",
@@ -38,6 +62,7 @@ export default defineConfig({
           "*.{crt,pem}",
           "**/.git/**",
           "**/synthetic-audio-asset.server.ts",
+          "**/synthetic-dialogue-asset.server.ts",
           "**/synthetic-audio-note-zira.wav",
         ],
       },

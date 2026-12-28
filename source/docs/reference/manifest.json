@@ -1,0 +1,18 @@
+{
+  "FEATURE_IMPLEMENTATION_UPDATES.json": {
+    "bytes": 3002163,
+    "sha256": "ca820abc33df2c8956fdab4a4778ef27f7095aac9e763e4276ae6e05b08e0c33"
+  },
+  "REFERENCE_FEATURE_MATRIX.json": {
+    "bytes": 16746568,
+    "sha256": "a126478ba5c1ac1d6e2e4d31595b21cb53d7bc740cffc221145076e0879f457c"
+  },
+  "REFERENCE_WORK_PROGRESS_2026-10-29.json": {
+    "bytes": 34644551,
+    "sha256": "9d1b74662d0dbed7fc8f351b981b2d948f422c1211cd694dad8402ee45ba8a5d"
+  },
+  "REQUIREMENT_IMPLEMENTATION_UPDATES.json": {
+    "bytes": 13057342,
+    "sha256": "ad6de8529ab5d9df82938c4dda9e0532ccdad76b1c4a881bce78c9c14ad4febb"
+  }
+}

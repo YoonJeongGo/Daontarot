@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConsultRoomLink } from "@/components/consult-room";
+import { ConsultRoomLink } from "@/components/consult-room-link";
 import { CancelBookingModal } from "@/components/cancel-booking-modal";
 import { useCancelBooking } from "@/hooks/use-cancel-booking";
 import { myBookingFields, type MyBooking, type useMyBookings } from "@/hooks/use-my-bookings";

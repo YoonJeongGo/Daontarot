@@ -24,7 +24,7 @@ import {
 import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./site-footer";
 import { Button } from "./ui/button";
-import { ConsultRoomLink } from "./consult-room";
+import { ConsultRoomLink } from "./consult-room-link";
 import {
   AlertDialog,
   AlertDialogAction,

@@ -12,7 +12,7 @@ import { ReviewHighlights } from "@/components/review-highlights";
 import { TodayTarotCard } from "@/components/today-tarot-card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import heroImage from "@/assets/hero-tarot.jpg";
+import heroImage from "@/assets/hero-tarot.webp";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -33,7 +33,7 @@ export const Route = createFileRoute("/")({
     ],
     links: [{ rel: "canonical", href: "https://daon-tarot-guide.lovable.app/" }],
   }),
-  component: HomePage,
+  component: () => <HomePage />,
 });
 
 const services = [
@@ -171,6 +171,7 @@ export function HomePage() {
                 <div className="absolute inset-0 bg-gold/30 blur-3xl" />
                 <img
                   src={heroImage}
+                  fetchPriority="high"
                   alt="신비로운 타로 카드"
                   width={1080}
                   height={1920}

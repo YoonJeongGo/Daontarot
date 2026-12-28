@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Sparkles, RefreshCw, Loader2, LogIn } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { ReadingText } from "@/components/reading-text";
 import { toast } from "@/lib/toast-dedupe";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
@@ -11,7 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { generateTarotReading } from "@/lib/tarot-reading.functions";
 import { tarotDeck } from "@/lib/tarot-deck";
-import cardBack from "@/assets/tarot-card.png";
+import cardBack from "@/assets/tarot-card.webp";
 
 export const Route = createFileRoute("/tarot")({
   head: () => ({
@@ -334,7 +334,7 @@ function TarotPage() {
                   </div>
                 ) : interpretation ? (
                   <div className="prose prose-sm md:prose-base max-w-none text-foreground/90 prose-headings:text-gold prose-headings:font-display prose-headings:font-semibold prose-strong:text-gold">
-                    <ReactMarkdown>{interpretation}</ReactMarkdown>
+                    <ReadingText>{interpretation}</ReadingText>
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">

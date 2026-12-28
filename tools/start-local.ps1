@@ -2,6 +2,7 @@
 param(
     [ValidateRange(1,65535)][int]$Port = 5180,
     [switch]$NoBrowser,
+    [switch]$Full,
     [switch]$PrepareOnly
 )
 
@@ -61,16 +62,30 @@ try {
         Set-Location -LiteralPath $source
         $pkg=Get-Content -LiteralPath 'package.json' -Encoding UTF8 -Raw | ConvertFrom-Json
         if ($pkg.packageManager -ne 'bun@1.4.4') { throw 'The package manager pin has changed. Check package.json before continuing.' }
-        $wanted=((Get-FileHash -LiteralPath 'package.json').Hash + (Get-FileHash -LiteralPath 'bun.lock').Hash)
-        $marker=Join-Path $local 'dependencies.sha256'
-        $stamp=if(Test-Path -LiteralPath $marker){[IO.File]::ReadAllText($marker)} else {''}
-        $vite=Join-Path $source 'node_modules\vite\bin\vite.js'
-        if ($stamp -ne $wanted -or -not (Test-Path -LiteralPath $vite -PathType Leaf)) {
-            Write-Host 'Installing dependencies from bun.lock...'
-            & $bun install --frozen-lockfile
+        # A fresh installation opens the app without the test, audit and deployment tools.
+        # Keep existing full installations intact, including folders installed by hand.
+        $testRunner = Join-Path $source 'node_modules\vitest\vitest.mjs'
+        $useFull = $Full -or (Test-Path -LiteralPath $testRunner -PathType Leaf)
+        $mode = if ($useFull) { 'full' } else { 'app' }
+        $wanted = $mode + '-' + (Get-FileHash -LiteralPath 'package.json').Hash +
+                  (Get-FileHash -LiteralPath 'bun.lock').Hash + (Get-FileHash -LiteralPath 'bunfig.toml').Hash
+        $marker = Join-Path $local 'dependencies.sha256'
+        $stamp = if (Test-Path -LiteralPath $marker) { [IO.File]::ReadAllText($marker) } else { '' }
+        $vite = Join-Path $source 'node_modules\vite\bin\vite.js'
+        if ($stamp -ne $wanted -or -not (Test-Path -LiteralPath $vite -PathType Leaf) -or
+            ($useFull -and -not (Test-Path -LiteralPath $testRunner -PathType Leaf))) {
+            Write-Host "Installing $mode dependencies from bun.lock..."
+            $installArgs = @('install', '--frozen-lockfile', '--ignore-scripts')
+            if (-not $useFull) { $installArgs += @('--omit', 'dev', '--omit', 'peer') }
+            & $bun @installArgs
             if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed (exit $LASTEXITCODE). Check your connection and run start-local.cmd again." }
-            [IO.File]::WriteAllText($marker,$wanted)
+            if (-not (Test-Path -LiteralPath $vite -PathType Leaf) -or
+                ($useFull -and -not (Test-Path -LiteralPath $testRunner -PathType Leaf))) {
+                throw 'Installed files are incomplete. Run start-full.cmd to retry with all tools.'
+            }
+            [IO.File]::WriteAllText($marker, $wanted)
         }
+        Write-Host "Dependency mode: $mode"
     } finally { $lock.Dispose() }
     if ($PrepareOnly) { Write-Host 'Ready.'; exit 0 }
     $argsVite=@($vite,'dev','--host','127.0.0.1','--port',"$Port",'--strictPort')

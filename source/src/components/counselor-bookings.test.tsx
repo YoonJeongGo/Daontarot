@@ -35,7 +35,7 @@ vi.mock("@/lib/teacher-inbox.functions", () => ({
   }),
 }));
 vi.mock("@/lib/use-inquiry-chat", () => ({ useInquiryEvents: vi.fn() }));
-vi.mock("@/components/consult-room", () => ({
+vi.mock("@/components/consult-room-link", () => ({
   ConsultRoomLink: ({ bookingId }: { bookingId: string }) => (
     <a href={"/consult-room/" + bookingId}>상담 채팅방</a>
   ),

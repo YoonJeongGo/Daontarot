@@ -1,0 +1,5 @@
+# Optional local copies from restore.mjs. Keep the archived originals in Git.
+/FEATURE_IMPLEMENTATION_UPDATES.json
+/REFERENCE_FEATURE_MATRIX.json
+/REFERENCE_WORK_PROGRESS_2026-10-29.json
+/REQUIREMENT_IMPLEMENTATION_UPDATES.json

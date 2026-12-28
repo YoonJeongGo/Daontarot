@@ -301,6 +301,8 @@ function AdminCustomersPage() {
 
   // 엑셀 내보내기 — 예약자 요약 시트와 예약 내역 시트를 함께 담는다.
   const exportExcel = async () => {
+    // Excel downloads only run from a browser click. Keep SheetJS out of the Worker.
+    if (import.meta.env.SSR) return;
     const XLSX = await import("xlsx");
     const summary = filtered.map((c) => ({
       예약자: c.name,

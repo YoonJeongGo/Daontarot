@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { teacherOpenBookingInquiryFn } from "@/lib/teacher-inbox.functions";
-import { ConsultRoomLink } from "@/components/consult-room";
+import { ConsultRoomLink } from "@/components/consult-room-link";
 import { Button } from "./ui/button";
 
 export function TeacherBookingMode({ instant }: { instant: boolean }) {

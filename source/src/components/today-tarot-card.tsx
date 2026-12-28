@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
-import cardBack from "@/assets/tarot-card.png";
+import cardBack from "@/assets/tarot-card-thumb.webp";
 import { Button } from "@/components/ui/button";
 import { dailyTarotCard } from "@/lib/tarot-deck";
 

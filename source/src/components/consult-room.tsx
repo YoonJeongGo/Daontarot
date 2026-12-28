@@ -1,13 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import {
-  ArrowDown,
-  ArrowLeft,
-  Clock3,
-  ExternalLink,
-  MessageCircle,
-  NotebookPen,
-} from "lucide-react";
+import { ArrowDown, ArrowLeft, Clock3, ExternalLink, NotebookPen } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { getMyMiss } from "@/lib/consult-moderation";
 import { supabase } from "@/integrations/supabase/client";
@@ -36,23 +29,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "./ui/alert-dialog";
-
-export function ConsultRoomLink({
-  bookingId,
-  archived = false,
-}: {
-  bookingId: string;
-  archived?: boolean;
-}) {
-  return (
-    <Button size="sm" variant={archived ? "outline" : "gold"} asChild>
-      <Link to="/consult-room/$bookingId" params={{ bookingId }}>
-        <MessageCircle aria-hidden="true" />
-        {archived ? "대화 내역 보기" : "상담 채팅방"}
-      </Link>
-    </Button>
-  );
-}
 
 const date = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",

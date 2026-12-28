@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2, ScrollText, Sparkles, Calendar } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { ReadingText } from "@/components/reading-text";
 import { Link } from "@tanstack/react-router";
 import {
   Dialog,
@@ -230,9 +230,7 @@ function HistorySession() {
 
               <div className="rounded-xl border border-gold/20 bg-background/50 p-5">
                 <div className="prose prose-invert prose-sm max-w-none prose-headings:font-display prose-headings:text-gold prose-headings:mt-4 prose-headings:mb-2 prose-p:text-foreground/90 prose-p:leading-relaxed">
-                  <ReactMarkdown>
-                    {selected.interpretation ?? "해석 내용이 없습니다."}
-                  </ReactMarkdown>
+                  <ReadingText>{selected.interpretation ?? "해석 내용이 없습니다."}</ReadingText>
                 </div>
               </div>
               <Button variant="destructive" onClick={() => setConfirmDelete(true)}>

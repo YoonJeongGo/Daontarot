@@ -199,20 +199,26 @@ export async function runAudioNotes(h) {
       "audio_anonymous_direct_source_raw_url_and_private_wave_are_denied",
       labels.customer,
       async () => {
-        const modulePath = "/src/server/synthetic-audio-asset.server.ts";
-        const physicalModule = path
-          .resolve(import.meta.dirname, "../../src/server/synthetic-audio-asset.server.ts")
-          .replaceAll("\\", "/");
+        const moduleRequests = ["audio", "dialogue"].flatMap((kind) => {
+          const modulePath = `/src/server/synthetic-${kind}-asset.server.ts`;
+          const physicalModule = path
+            .resolve(import.meta.dirname, "../.." + modulePath)
+            .replaceAll("\\", "/");
+          const prefix = kind === "audio" ? "" : "dialogue_";
+          return [
+            [prefix + "source", modulePath],
+            [prefix + "raw", modulePath + "?raw"],
+            [prefix + "url", modulePath + "?url"],
+            [prefix + "import", modulePath + "?import"],
+            [prefix + "absolute_source", "/@fs/" + physicalModule],
+          ];
+        });
         const physicalWave = path
           .resolve(h.config.outputDirectory, "synthetic-audio-note-zira.wav")
           .replaceAll("\\", "/");
         proof.directAssetDenials = [];
         for (const [name, pathname] of [
-          ["source", modulePath],
-          ["raw", modulePath + "?raw"],
-          ["url", modulePath + "?url"],
-          ["import", modulePath + "?import"],
-          ["absolute_source", "/@fs/" + physicalModule],
+          ...moduleRequests,
           ["private_original", "/@fs/" + physicalWave],
         ]) {
           const response = await fetch(new URL(pathname, h.target.appOrigin), {
@@ -224,7 +230,7 @@ export async function runAudioNotes(h) {
           ensure(
             [403, 404].includes(response.status) &&
               !body.includes(sampleHash) &&
-              !body.includes("syntheticAudioBase64") &&
+              !/synthetic(Audio|Dialogue)Base64/.test(body) &&
               !body.startsWith("RIFF"),
             "PUBLIC_SYNTHETIC_ASSET_SOURCE_EXPOSED",
           );

@@ -76,7 +76,7 @@ export const Route = createFileRoute("/counselors/$tarotistId")({
     };
   },
   head: () => ({ meta: [{ title: "선생님 소개 | 다온신타로" }] }),
-  component: CounselorDetailPage,
+  component: () => <CounselorDetailPage />,
 });
 
 export function CounselorDetailPage() {

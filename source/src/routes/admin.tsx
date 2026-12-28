@@ -71,7 +71,7 @@ export const Route = createFileRoute("/admin")({
   head: () => ({
     meta: [{ title: "관리자 — 다온신타로" }, { name: "robots", content: "noindex,nofollow" }],
   }),
-  component: AdminRouteLayout,
+  component: () => <AdminRouteLayout />,
 });
 
 type AdminBooking = {

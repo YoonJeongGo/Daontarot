@@ -90,7 +90,7 @@ export const Route = createFileRoute("/consult")({
     ],
   }),
 
-  component: ConsultPage,
+  component: () => <ConsultPage />,
 });
 
 type Tarotist = {

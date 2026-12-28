@@ -1,4 +1,4 @@
-import { ConsultRoomLink } from "@/components/consult-room";
+import { ConsultRoomLink } from "@/components/consult-room-link";
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";

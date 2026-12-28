@@ -1,4 +1,4 @@
-import { ConsultRoomLink } from "@/components/consult-room";
+import { ConsultRoomLink } from "@/components/consult-room-link";
 import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect, useRef, useCallback } from "react";

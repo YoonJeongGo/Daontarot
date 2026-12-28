@@ -34,7 +34,7 @@ export const Route = createFileRoute("/counselor-profile")({
     return parsed.success ? parsed.data : {};
   },
   head: () => ({ meta: [{ title: "공개 소개 관리 | 다온신타로" }] }),
-  component: CounselorProfileManagementPage,
+  component: () => <CounselorProfileManagementPage />,
 });
 
 const CounselorVenueEditor = lazy(() => import("@/components/counselor-venue-editor"));

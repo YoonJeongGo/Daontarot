@@ -1,4 +1,4 @@
-import { ConsultRoomLink } from "@/components/consult-room";
+import { ConsultRoomLink } from "@/components/consult-room-link";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { safeActionError } from "@/lib/action-error";
 import { useEffect, useRef, useState } from "react";
@@ -75,7 +75,7 @@ export const Route = createFileRoute("/checkout")({
       },
     ],
   }),
-  component: CheckoutPage,
+  component: () => <CheckoutPage />,
 });
 
 type Booking = {

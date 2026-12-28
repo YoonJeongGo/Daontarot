@@ -1,4 +1,4 @@
-import { ConsultRoomLink } from "@/components/consult-room";
+import { ConsultRoomLink } from "@/components/consult-room-link";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/payments/checkout")({
   validateSearch: (search: Record<string, unknown>) => ({
     bookingId: typeof search["bookingId"] === "string" ? search["bookingId"] : "",
   }),
-  component: PaymentCheckoutPage,
+  component: () => <PaymentCheckoutPage />,
   head: () => ({
     meta: [
       { title: "예약 결제 안내 — 계좌이체 | 다온신타로" },
