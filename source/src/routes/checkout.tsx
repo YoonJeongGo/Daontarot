@@ -1,3 +1,4 @@
+import { ConsultRoomLink } from "@/components/consult-room";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { safeActionError } from "@/lib/action-error";
 import { useEffect, useRef, useState } from "react";
@@ -82,6 +83,7 @@ type Booking = {
   payment_route?: string;
   confirmation_basis?: string;
   id: string;
+  is_instant?: boolean;
   booking_date: string;
   booking_time: string;
   price: number;
@@ -206,7 +208,7 @@ function CheckoutContent() {
         supabase
           .from("bookings")
           .select(
-            "id, booking_date, booking_time, price, duration_min, party_size, status, depositor_name, memo, paid_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, payment_environment, payment_route, confirmation_basis, tarotists ( name, title )",
+            "id, is_instant, booking_date, booking_time, price, duration_min, party_size, status, depositor_name, memo, paid_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, payment_environment, payment_route, confirmation_basis, tarotists ( name, title )",
           )
           .eq("id", bookingId)
           .eq("user_id", userId)
@@ -495,7 +497,7 @@ function CheckoutContent() {
   const cancel = useCancelBooking({
     analyticsSource: "checkout",
     refetchSelect:
-      "id, booking_date, booking_time, price, duration_min, party_size, status, depositor_name, memo, paid_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, tarotists ( name, title )",
+      "id, is_instant, booking_date, booking_time, price, duration_min, party_size, status, depositor_name, memo, paid_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, tarotists ( name, title )",
     onOptimisticUpdate: (_id, result) => {
       if (!active.current || !booking) return;
       setBooking({
@@ -694,6 +696,30 @@ function CheckoutContent() {
       </div>
     );
   }
+
+  if (booking.is_instant)
+    return (
+      <div>
+        <SiteHeader />
+        <main className="container mx-auto max-w-xl space-y-5 px-4 py-10">
+          <h1 className="text-2xl">실시간 상담</h1>
+          {booking.status === "pending_payment" ? (
+            <Button variant="gold" asChild>
+              <Link to="/payments/checkout" search={{ bookingId: booking.id }}>
+                입금 안내 · 보고
+              </Link>
+            </Button>
+          ) : (
+            booking.status !== "cancelled" && (
+              <ConsultRoomLink bookingId={booking.id} archived={booking.status === "completed"} />
+            )
+          )}
+          <Button asChild variant="outline">
+            <Link to="/instant">신청 현황 보기</Link>
+          </Button>
+        </main>
+      </div>
+    );
 
   if (sandboxSelected || (booking.payment_environment && booking.payment_environment !== "live")) {
     return (
@@ -1284,6 +1310,12 @@ function CheckoutContent() {
             <div className="grid sm:grid-cols-2 gap-2">
               {(paymentStage === "verifying" || paymentStage === "confirmed") && (
                 <>
+                  {paymentStage === "confirmed" && booking?.id && (
+                    <ConsultRoomLink
+                      bookingId={booking.id}
+                      archived={booking.status === "completed"}
+                    />
+                  )}
                   {paymentStage === "confirmed" && booking?.id && (
                     <Button variant="gold" size="lg" asChild>
                       <Link to="/consultation/$bookingId" params={{ bookingId: booking.id }}>

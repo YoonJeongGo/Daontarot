@@ -152,6 +152,31 @@ describe("booking detail history return and owner lifetime", () => {
     );
     expect(mock.read).not.toHaveBeenCalled();
   });
+  it("takes a signed-in participant back to the same inquiry room without a booking write", async () => {
+    mock.historyReturn = "";
+    mock.inquiryRoom = "30000000-0000-4000-8000-000000000002";
+    render(<Page />);
+    await screen.findByText("a의 비공개 메모");
+    expect(screen.getByRole("link", { name: "문의방으로 돌아가기" })).toHaveAttribute(
+      "href",
+      `/messages/${mock.inquiryRoom}`,
+    );
+    expect(mock.rpc).not.toHaveBeenCalled();
+  });
+  it("keeps the inquiry room through a guest detail's login without reading a booking", () => {
+    mock.owner = null;
+    mock.historyReturn = "";
+    mock.inquiryRoom = "30000000-0000-4000-8000-000000000002";
+    render(<Page />);
+    const login = new URL(
+      screen.getByRole("link", { name: "로그인하기" }).getAttribute("href")!,
+      "https://local.invalid",
+    );
+    expect(login.searchParams.get("redirectTo")).toBe(
+      `/booking/20000000-0000-4000-8000-000000000001?inquiryRoom=${mock.inquiryRoom}`,
+    );
+    expect(mock.read).not.toHaveBeenCalled();
+  });
   it("keeps a guest detail's safe history return through login", () => {
     mock.owner = null;
     render(<Page />);

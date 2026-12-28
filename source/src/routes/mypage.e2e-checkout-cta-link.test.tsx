@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, waitFor, cleanup } from "@testing-library/react";
+import { render, waitFor, cleanup, screen, fireEvent } from "@testing-library/react";
 import { makeAuthModule, makeRouterModule } from "@/test/route-harness";
 
 /**
@@ -147,12 +147,69 @@ async function renderMyPage(bookings: Array<Record<string, unknown>>) {
 
 const checkoutCtas = () =>
   Array.from(document.querySelectorAll<HTMLAnchorElement>("a")).filter((a) =>
-    a.textContent?.includes("입금 보고"),
+    a.textContent?.includes("입금 안내 · 보고"),
   );
 
 describe("/mypage — 입금 보고 CTA 링크가 저장된 bookingId 기준으로 정확히 생성", () => {
   beforeEach(() => cleanup());
   afterEach(() => vi.resetModules());
+
+  it("keeps the missed-room review reachable after refund approval without opening unpaid or simulated cancellations", async () => {
+    const row = {
+      ...makeBooking("paid", { date: "2025-12-25", paid_at: "2025-12-25T00:00:00Z" }),
+      is_instant: true,
+      payment_environment: "live",
+      status: "cancelled",
+    };
+    await renderMyPage([
+      row,
+      { ...row, id: "late", status: "confirmed" },
+      { ...row, id: "simulated", payment_environment: "simulation" },
+      { ...row, id: "unpaid", paid_at: null },
+      { ...row, id: "scheduled", is_instant: false },
+    ]);
+    expect(
+      screen
+        .getAllByRole("link", { name: "입장·환불 확인" })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/consult-room/paid", "/consult-room/late"]);
+    expect(checkoutCtas()).toHaveLength(0);
+  });
+
+  it("shows a single deposit action, the linked inquiry and the correct instant cancellation path", async () => {
+    const id = "11111111-1111-4111-8111-111111111111",
+      teacher = "20000000-0000-4000-8000-000000000001";
+    await renderMyPage([{ ...makeBooking(id), is_instant: true, tarotist_id: teacher }]);
+    expect(checkoutCtas()).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "미입금 취소" })).toHaveAttribute("href", "/instant");
+    expect(screen.getByRole("link", { name: "이 예약 문의" })).toHaveAttribute(
+      "href",
+      "/messages?counselorId=" + teacher + "&bookingId=" + id,
+    );
+    expect(screen.queryByText("시간 변경")).toBeNull();
+    expect(screen.queryByText(/24시간/)).toBeNull();
+    expect(screen.queryByText("취소 불가")).toBeNull();
+  });
+  it("presents upcoming bookings in time order and keeps record and management actions together", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    await renderMyPage([
+      makeBooking("later", { date: "2099-06-10" }),
+      {
+        ...makeBooking(id, { date: "2099-06-09", paid_at: "2099-06-03T00:00:00Z" }),
+        status: "confirmed",
+      },
+    ]);
+    const first = screen.getAllByText("예약 관리")[0].closest("details")!;
+    expect(first).toHaveTextContent("상담 기록");
+    expect(first).not.toHaveAttribute("open");
+    expect(document.querySelector('a[href="/consult-room/' + id + '"]')).toBeVisible();
+    fireEvent.click(first.querySelector("summary")!);
+    expect(first).toHaveAttribute("open");
+    expect(screen.getByRole("link", { name: "상담 기록" })).toHaveAttribute(
+      "href",
+      "/consultation/" + id,
+    );
+  });
 
   it("단일 booking: href = /payments/checkout?bookingId={저장된 id}", async () => {
     const id = "12345678-1234-1234-1234-1234567890ab";

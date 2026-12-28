@@ -10,7 +10,7 @@ import { CancelBookingModal } from "./cancel-booking-modal";
 import { Button } from "./ui/button";
 
 const bookingFields =
-  "id,user_id,tarotist_id,booking_date,booking_time,price,paid_at,status" as const;
+  "id,user_id,tarotist_id,booking_date,booking_time,price,paid_at,status,is_instant,payment_environment" as const;
 
 export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room: InquiryRoom }) {
   const list = useCommunityLoad(
@@ -60,12 +60,15 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
         {room.bookingIds.map((id) => {
           const booking = list.data?.get(id);
           const cancellable =
-            booking && (booking.status === "pending_payment" || booking.status === "confirmed");
+            booking &&
+            !booking.is_instant &&
+            (booking.status === "pending_payment" || booking.status === "confirmed");
           return (
             <li key={id} className="space-y-1" data-testid={`inquiry-linked-booking-${id}`}>
               {booking && (
                 <p className="text-sm">
-                  {booking.booking_date} {booking.booking_time.slice(0, 5)} ·{" "}
+                  {booking.booking_date}{" "}
+                  {booking.is_instant ? "실시간 상담" : booking.booking_time.slice(0, 5)} ·{" "}
                   {counselorBookingLabels[booking.status]}
                 </p>
               )}
@@ -78,6 +81,26 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
                 >
                   연결된 예약 보기
                 </Link>
+                {booking?.payment_environment === "live" &&
+                  booking.status === "pending_payment" &&
+                  booking.is_instant && (
+                    <Link
+                      className="inline-flex min-h-11 items-center text-sm text-gold"
+                      to="/instant"
+                    >
+                      입금 안내 · 미입금 취소
+                    </Link>
+                  )}
+                {booking?.payment_environment === "live" &&
+                  (booking.status === "confirmed" || booking.status === "completed") && (
+                    <Link
+                      className="inline-flex min-h-11 items-center text-sm text-gold"
+                      to="/consult-room/$bookingId"
+                      params={{ bookingId: id }}
+                    >
+                      {booking.status === "completed" ? "대화 내역 보기" : "상담 채팅방"}
+                    </Link>
+                  )}
                 {cancellable && (
                   <Button
                     size="sm"

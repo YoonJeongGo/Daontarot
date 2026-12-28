@@ -561,7 +561,7 @@ describe("catalog discovery account, consent and draft UI", () => {
       }),
     );
   });
-  it("CAT-UI-PUBLIC: distinguishes no data from unoffered waiting and renders FAQ body as text", async () => {
+  it("CAT-UI-PUBLIC: links live availability and counselor-specific reservations separately and renders FAQ as text", async () => {
     mocks.extensions.mockResolvedValue({
       counselorId: counselor,
       area: null,
@@ -574,6 +574,11 @@ describe("catalog discovery account, consent and draft UI", () => {
     expect(screen.getByText("<script>unsafe()</script>")).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
     expect(screen.getByText(/공개 집계 기준을 충족하는 데이터가 아직/)).toBeInTheDocument();
-    expect(screen.getByText(/실시간 대기열과 대기 인원은 제공하지/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("지역·재상담 기준"));
+    expect(screen.getByRole("link", { name: "실시간 상담" })).toHaveAttribute("href", "/instant");
+    expect(screen.getByRole("link", { name: "예약 시간 확인" })).toHaveAttribute(
+      "href",
+      "/consult?tarotistId=" + counselor,
+    );
   });
 });

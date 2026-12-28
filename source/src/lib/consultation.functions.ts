@@ -26,6 +26,7 @@ export type ConsultationBooking = {
   status: string;
   bookingDate: string;
   bookingTime: string;
+  instant?: boolean;
   durationMin: number;
   tarotist: { id: string; name: string; title: string } | null;
   customerName: string | null;
@@ -94,7 +95,7 @@ export const loadConsultationFn = createServerFn({ method: "POST" })
     const { data: booking, error: bErr } = await supabase
       .from("bookings")
       .select(
-        "id, user_id, tarotist_id, status, booking_date, booking_time, duration_min, depositor_name, tarotists ( id, name, title, user_id )",
+        "id, user_id, tarotist_id, status, is_instant, booking_date, booking_time, duration_min, depositor_name, tarotists ( id, name, title, user_id )",
       )
       .eq("id", data.bookingId)
       .maybeSingle();
@@ -130,6 +131,7 @@ export const loadConsultationFn = createServerFn({ method: "POST" })
         status: booking.status,
         bookingDate: booking.booking_date,
         bookingTime: booking.booking_time,
+        instant: booking.is_instant === true,
         durationMin: booking.duration_min,
         tarotist: booking.tarotists
           ? {

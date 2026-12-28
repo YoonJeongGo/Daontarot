@@ -462,4 +462,45 @@ BEGIN
     END LOOP;
   END IF;
 END $$;
+-- SQL182: real-time consultation suite.
+-- Consultation permissions. Older reduced fixtures may contain none, or only
+-- the first migration. Check every installed operation and its full signature.
+DO $$
+DECLARE fn text; signature regprocedure; who text;
+BEGIN
+ IF current_setting('app.test_fixture', true) IS DISTINCT FROM 'daon-synthetic-v1'
+ THEN RAISE EXCEPTION 'BLOCKED: isolated synthetic marker required'; END IF;
+ FOREACH fn IN ARRAY ARRAY[
+   'public.teacher_discipline(uuid,uuid,text,text,integer,integer,uuid,uuid)',
+   'public.customer_discipline(uuid,uuid,text,text,integer,integer,uuid)',
+   'public.consult_directory(uuid,text,text,integer)',
+   'public.consult_review_summary(uuid,uuid,uuid)',
+   'public.consult_misses(uuid,text,uuid,text,integer,integer,uuid,text,boolean)',
+   'public.instant_consult(uuid,text,uuid,uuid,uuid,integer)',
+   'public.consult_room(uuid,uuid,text,text,uuid,bigint,bigint)',
+   'public.consult_call(uuid,uuid,text,uuid,text,jsonb,integer)',
+   'public.teacher_inbox_overview(uuid,uuid[])',
+   'public.teacher_open_booking_inquiry(uuid,uuid)'
+ ] LOOP
+   signature:=to_regprocedure(fn);
+   IF signature IS NOT NULL AND
+     (has_function_privilege('anon',signature,'EXECUTE') OR has_function_privilege('service_role',signature,'EXECUTE')
+       OR NOT has_function_privilege('authenticated',signature,'EXECUTE'))
+   THEN RAISE EXCEPTION 'Incorrect consultation grant: %',fn; END IF;
+ END LOOP;
+ FOREACH fn IN ARRAY ARRAY[
+   'private.instant_consult_base(uuid,text,uuid,uuid,uuid,integer)',
+   'private.instant_consult_staff(uuid,text,uuid,uuid,uuid,integer)',
+   'private.teacher_active_until(uuid,uuid,timestamp with time zone)',
+   'private.guard_consult_miss()',
+   'private.consult_sweep(uuid)','private.instant_free(uuid,timestamp with time zone)',
+   'private.consult_notify(uuid,text,text,text,text)','private.consult_ended(uuid,uuid,uuid)'
+ ] LOOP
+   signature:=to_regprocedure(fn);
+   FOREACH who IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+     IF signature IS NOT NULL AND has_function_privilege(who,signature,'EXECUTE')
+     THEN RAISE EXCEPTION 'Incorrect consultation grant: % to %',fn,who; END IF;
+   END LOOP;
+ END LOOP;
+END $$;
 ROLLBACK;

@@ -1,3 +1,11 @@
+## 2026-12-25 상담과 운영 관리 통합
+
+실시간 신청은 `/instant`, 예약 상담은 `/consult`, 1대1 문의는 `/messages`, 선생님 상담실은 `/counselor-dashboard`에서 열 수 있습니다. 관리자 홈의 [실시간 상담 관리](docs/CONSULT_REVIEW_2026-12-25.md)는 입금 후 미입장과 대기 만료를 구분하고, 환불과 차단·제재를 각각 처리합니다. 환불 완료를 기록하기 전에는 실제 이체 여부를 확인하세요.
+
+기존 예약 달력과 재예약, 선생님 비교, 15분 체험 예약을 유지했습니다. [DB 적용 순서와 확인 범위](docs/CONSULT_REVIEW_2026-12-25.md#4-개발자-적용-순서)를 확인하세요. 기존 GitHub 개발판에서 추가된 변경은 12월 24일 SQL 세 파일과 12월 25일 SQL 네 파일입니다. 적용 이력이 있는 파일은 반복하지 마세요. 소스 변경만으로 운영 DB가 바뀌지는 않습니다.
+
+---
+
 ## 새 PC에서 이어서 개발하기
 
 12월 2일 앱·웹 작업의 공통 진입점은 `src/routes/__root.tsx`, 메뉴는 `src/components/site-menu.tsx`, 앱 설치 정보는 `public/manifest.webmanifest`입니다. 오프라인 안내와 재시도는 `public/offline-worker.js`와 `public/offline.html`을 함께 확인합니다. 계정 연결 재시도는 `src/lib/auth.tsx`에서 제공합니다. 새 PC의 497개 요구 대비표와 실제 기기·브라우저·모의 검사의 범위는 작업 루트의 `RESUME.md`에 기록한 검토판에서 확인합니다.

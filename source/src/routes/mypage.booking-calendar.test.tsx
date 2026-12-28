@@ -99,3 +99,31 @@ it("offers to retry a failed own booking read and only then shows the empty stat
   expect(screen.queryByText("예약 내역을 불러오지 못했어요.")).not.toBeInTheDocument();
   expect(attempts).toBe(2);
 });
+
+it("shows a paid instant cancellation without exposing its hold time, preserving the refund link", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-03T15:30:00Z"));
+  await mount(
+    makeSupabaseClient({
+      bookings: {
+        list: [
+          {
+            ...booking("instant-paid", "2026-12-04", "실시간 선생님"),
+            is_instant: true,
+            payment_environment: "live",
+            paid_at: "2026-12-03T15:00:00Z",
+            status: "cancelled",
+          },
+        ],
+      },
+    }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "월간 달력 보기" }));
+  const calendar = within(screen.getByRole("region", { name: "예약 달력" }));
+  expect(calendar.getByText(/실시간 상담 · 취소/)).toBeVisible();
+  expect(calendar.queryByText(/15:00/)).not.toBeInTheDocument();
+  expect(calendar.getByRole("link", { name: "입장·환불 확인" })).toHaveAttribute(
+    "href",
+    "/consult-room/instant-paid",
+  );
+});

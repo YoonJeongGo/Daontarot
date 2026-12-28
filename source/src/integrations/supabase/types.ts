@@ -154,6 +154,8 @@ export type Database = {
       }
       bookings: {
         Row: {
+          is_instant: boolean
+          payment_environment: string
           auto_cancelled_at: string | null
           booking_date: string
           booking_time: string

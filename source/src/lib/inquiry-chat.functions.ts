@@ -179,23 +179,35 @@ export const listInquiryRoomsByStatusFn = createServerFn({ method: "POST" })
 export const getInquiryMessagesFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: unknown) => v.inquiryMessagesSchema.parse(i))
-  .handler(({ context, data }) =>
-    rpc<v.InquiryPage>(context.supabase, "get_inquiry_messages", {
-      _room_id: data.roomId,
-      _after_seq: data.afterSeq,
-      _before_seq: data.beforeSeq,
-    }),
-  );
+  .handler(async ({ context, data }) => {
+    const page = participantResponse(
+      await rpc(context.supabase, "get_inquiry_messages", {
+        _room_id: data.roomId,
+        _after_seq: data.afterSeq,
+        _before_seq: data.beforeSeq,
+      }),
+      context.userId,
+      v.inquiryPageResponseSchema,
+    );
+    if (page.room.id !== data.roomId) throw new Error("문의방을 다시 확인해 주세요.");
+    return page;
+  });
 export const sendInquiryMessageFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: unknown) => v.inquirySendSchema.parse(i))
-  .handler(({ context, data }) =>
-    rpc<{ actorId: string; seq: number; duplicate: boolean }>(
-      context.supabase,
-      "send_inquiry_message",
-      { _room_id: data.roomId, _body: data.body, _request_id: data.requestId },
-    ),
-  );
+  .handler(async ({ context, data }) => {
+    if (data.expectedActorId && data.expectedActorId !== context.userId)
+      throw new Error("계정이 변경되었습니다.");
+    return participantResponse(
+      await rpc(context.supabase, "send_inquiry_message", {
+        _room_id: data.roomId,
+        _body: data.body,
+        _request_id: data.requestId,
+      }),
+      context.userId,
+      v.inquirySendReceiptSchema,
+    );
+  });
 export const markInquiryReadFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: unknown) => v.inquiryReadSchema.parse(i))

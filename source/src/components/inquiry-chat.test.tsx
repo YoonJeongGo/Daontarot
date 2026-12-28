@@ -327,6 +327,35 @@ describe("cancellation from the conversation", () => {
     ).toBeEnabled();
     expect(draft).toHaveValue("작성하던 문의");
   });
+  it("keeps a selected teacher and separates live deposit cancellation from a scheduled booking", async () => {
+    const query = bookingQuery();
+    query.in.mockResolvedValue({
+      data: [
+        { ...booking(first), is_instant: true, payment_environment: "live" },
+        { ...booking(second), status: "confirmed", payment_environment: "live" },
+      ],
+      error: null,
+    });
+    await enter();
+    const live = within(screen.getByTestId("inquiry-linked-booking-" + first));
+    expect(await live.findByRole("link", { name: "입금 안내 · 미입금 취소" })).toHaveAttribute(
+      "href",
+      "/instant",
+    );
+    expect(live.queryByRole("button", { name: "예약 취소" })).toBeNull();
+    expect(screen.getByRole("link", { name: "상담 채팅방" })).toHaveAttribute(
+      "href",
+      "/consult-room/" + second,
+    );
+    expect(screen.getByRole("link", { name: "실시간 접수 확인" })).toHaveAttribute(
+      "href",
+      "/instant?counselorId=" + room.counselorId,
+    );
+    expect(screen.getByRole("link", { name: "이 선생님 예약하기" })).toHaveAttribute(
+      "href",
+      "/consult?tarotistId=" + room.counselorId,
+    );
+  });
   it("retains detail links for the counselor without requesting customer cancellation actions", async () => {
     await enter(false);
     expect(screen.getAllByRole("link", { name: "연결된 예약 보기" })).toHaveLength(2);
@@ -777,5 +806,100 @@ describe("general inquiry UI lifecycle", () => {
     const count = mocks.get.mock.calls.length;
     act(() => mocks.channels[0].change());
     expect(mocks.get.mock.calls.length).toBe(count);
+  });
+});
+
+describe("문의 메신저", () => {
+  it.each([true, false])(
+    "양쪽에서 발신자 기준 말풍선, 자정 구분선, 최초 미읽음과 읽음 표시를 유지한다 (%s)",
+    async (amCustomer) => {
+      const messages = [
+        { ...message(1, "지난 대화"), createdAt: "2026-10-27T14:59:00Z", mine: true },
+        { ...message(2, "예약 가능할까요?"), createdAt: "2026-10-27T15:00:00Z" },
+        { ...message(3, "토요일 오후요"), createdAt: "2026-10-27T15:00:23Z" },
+        { ...message(4, "확인할게요"), createdAt: "2026-10-27T15:01:00Z", mine: true },
+      ];
+      const first = { ...room, amCustomer, lastSeq: 4, readSeq: 1, peerReadSeq: 1, unreadCount: 2 };
+      mocks.get.mockResolvedValueOnce(page(messages, { room: first }));
+      render(<InquiryConversation roomId={roomId} />);
+      await screen.findByText("여기부터 새 메시지");
+      const bubbles = screen.getAllByTestId("inquiry-message");
+      expect(bubbles.map((item) => item.dataset.inquirySide)).toEqual([
+        "mine",
+        "peer",
+        "peer",
+        "mine",
+      ]);
+      expect(within(bubbles[0]).getByText(/10월 27일/)).toBeVisible();
+      expect(within(bubbles[1]).getByText(/10월 28일/)).toBeVisible();
+      expect(within(bubbles[2]).queryByText(/10월 28일/)).toBeNull();
+      expect(within(bubbles[0]).getByText("읽음")).toBeVisible();
+      expect(within(bubbles[3]).getByText("미읽음")).toBeVisible();
+      expect(screen.getAllByTitle("메시지 신고")).toHaveLength(2);
+      await waitFor(() => expect(mocks.channels).toHaveLength(1));
+      mocks.get.mockResolvedValueOnce(
+        page([], { room: { ...first, peerReadSeq: 4, readSeq: 4, unreadCount: 0 } }),
+      );
+      act(() => mocks.channels[0].change());
+      await waitFor(() => expect(within(bubbles[3]).getByText("읽음")).toBeVisible());
+      expect(screen.getByText("여기부터 새 메시지")).toBeVisible();
+    },
+  );
+  it("한글 입력 중 Enter와 Shift+Enter는 보내지 않고 일반 Enter만 전송한다", async () => {
+    render(<InquiryConversation roomId={roomId} />);
+    const input = await screen.findByTestId("inquiry-message-input");
+    fireEvent.change(input, { target: { value: "문의할게요" } });
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(input, { key: "Enter", repeat: true });
+    expect(mocks.send).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(mocks.send).toHaveBeenCalledTimes(1));
+    expect(mocks.send.mock.calls[0][0].data).toMatchObject({
+      expectedActorId: mocks.actor,
+      roomId,
+      body: "문의할게요",
+    });
+    await waitFor(() => expect(input).toHaveValue(""));
+  });
+  it("휴대폰 Enter로 전송하지 않고 안전한 오류 안내와 초안을 유지한다", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    mocks.send.mockRejectedValueOnce(new Error("서버 내부 메모: 010 비공개"));
+    render(<InquiryConversation roomId={roomId} />);
+    const input = await screen.findByTestId("inquiry-message-input");
+    fireEvent.change(input, { target: { value: "첫 줄\n둘째 줄" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(mocks.send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("inquiry-send"));
+    await screen.findByText("다시 보내기");
+    expect(input).toHaveValue("첫 줄\n둘째 줄");
+    expect(screen.queryByText(/비공개/)).toBeNull();
+    fireEvent.change(input, { target: { value: "바뀐 문의" } });
+    expect(screen.getByTestId("inquiry-send")).toHaveTextContent("보내기");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("실시간 연결 실패 시 보이는 문의방의 누락 메시지만 주기적으로 보충하고 종료 시 해제한다", async () => {
+    mocks.get.mockResolvedValueOnce(page([message(1)]));
+    const view = render(<InquiryConversation roomId={roomId} />);
+    await waitFor(() => expect(mocks.channels).toHaveLength(1));
+    await screen.findByTestId("inquiry-message-input");
+    vi.useFakeTimers();
+    try {
+      mocks.get.mockResolvedValueOnce(page([message(2, "보충된 메시지")]));
+      act(() => mocks.channels[0].status("CHANNEL_ERROR"));
+      expect(screen.getByTestId("inquiry-connection")).toHaveTextContent("재연결 중");
+      await act(async () => vi.advanceTimersByTimeAsync(4000));
+      expect(mocks.get).toHaveBeenLastCalledWith({
+        data: { roomId, afterSeq: 1, beforeSeq: null },
+      });
+      expect(screen.getByText("보충된 메시지")).toBeVisible();
+      view.unmount();
+      const calls = mocks.get.mock.calls.length;
+      await act(async () => vi.advanceTimersByTimeAsync(16000));
+      expect(mocks.get).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -562,7 +562,9 @@ export function CounselorProfileEditor({
           </div>
           <div>
             <p className="text-sm font-medium">이용 방식</p>
-            <p className="text-sm text-muted-foreground">예약 상담 (현재 예약 기능)</p>
+            <p className="text-sm text-muted-foreground">
+              예약 상담 · 실시간 접수는 선생님 상담실에서 별도 설정
+            </p>
           </div>
         </div>
         <label className="block space-y-2 text-sm">

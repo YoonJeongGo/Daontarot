@@ -342,8 +342,12 @@ export function DiscoveryControls({
       >
         <summary className="cursor-pointer text-sm font-medium">지역·재상담으로 찾기</summary>
         <p className="text-xs text-muted-foreground">
-          현재 제공 방식은 예약 상담입니다. 지역 거리가 가깝다고 방문 상담을 제공한다는 뜻은
-          아닙니다. 상담사가 등록한 광역 지역의 대표 위치를 비교합니다.
+          선생님이 등록한 활동 지역을 기준으로 거리를 비교해요. 가까운 선생님도 방문 상담이
+          가능한지는 따로 문의해 주세요. 지금 상담을 원하시면{" "}
+          <Link to="/instant" className="text-gold underline underline-offset-4">
+            실시간 상담
+          </Link>
+          에서 신청 가능한 선생님을 확인해 주세요.
         </p>
         {activeSearch.discoveryMode === "nearby" && !options && (
           <p role="status" className="text-sm">

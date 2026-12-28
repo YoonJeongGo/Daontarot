@@ -2,6 +2,7 @@ import { resolveLoginRedirect } from "./login-redirect";
 
 export type StaffAccess = { admin: boolean; operations: boolean; counselor: boolean };
 const counselorPaths = new Set([
+  "/counselor-dashboard",
   "/counselor-profile",
   "/counselor-bookings",
   "/counselor-news",
@@ -18,7 +19,7 @@ export function staffLoginDestination(value: string | null | undefined, access: 
     : access.operations
       ? "/ops/dashboard"
       : access.counselor
-        ? "/counselor-profile"
+        ? "/counselor-dashboard"
         : "/mypage";
   if (!value) return fallback;
   const target = resolveLoginRedirect(value);

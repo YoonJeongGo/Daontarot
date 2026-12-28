@@ -101,8 +101,19 @@ export function CounselorPublicExtensions({ counselorId }: { counselorId: string
                 공개하며 상담사 본인과 TEST 예약은 제외합니다. 평점·HOT·TOP과 별개입니다.
               </p>
               <p className="text-xs text-muted-foreground">
-                실시간 대기열과 대기 인원은 제공하지 않습니다. 예약 가능한 시간은 예약 화면에서
-                확인해주세요.
+                지금 상담할 수 있는 선생님은{" "}
+                <Link to="/instant" className="text-gold underline underline-offset-4">
+                  실시간 상담
+                </Link>
+                에서 확인해 주세요. 이 선생님과 시간을 미리 정하려면{" "}
+                <Link
+                  to="/consult"
+                  search={{ tarotistId: counselorId }}
+                  className="text-gold underline underline-offset-4"
+                >
+                  예약 시간 확인
+                </Link>
+                을 눌러주세요.
               </p>
             </details>
           </>

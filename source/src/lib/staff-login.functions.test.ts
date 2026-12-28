@@ -88,7 +88,7 @@ describe("staff destination caller boundary", () => {
     m.roles = [];
     m.permissions = [];
     m.counselors = [{ id }];
-    expect((await call()).destination).toBe("/counselor-profile");
+    expect((await call()).destination).toBe("/counselor-dashboard");
   });
   it("rejects injected roles/actors and unverified identities before any role query", async () => {
     await expect(call({ redirectTo: "/admin", role: "admin" })).rejects.toThrow();

@@ -51,13 +51,27 @@ export function InquiryPurposeLauncher({ counselorId }: { counselorId: string })
   const [chat15Party, setChat15Party] = useState<number | undefined>();
   return (
     <div className="min-w-0 space-y-2" data-testid="inquiry-purpose-launcher">
-      <PurposeSelect
-        value={purpose}
-        onChange={(next) => {
-          setPurpose(next);
-          setChat15Party(undefined);
-        }}
-      />
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2 [&_select]:min-h-11">
+        <PurposeSelect
+          value={purpose}
+          onChange={(next) => {
+            setPurpose(next);
+            setChat15Party(undefined);
+          }}
+        />
+        <Button variant="outline" size="sm" asChild>
+          <Link
+            to="/messages"
+            search={{
+              counselorId,
+              ...(purpose ? { purpose } : {}),
+              ...(chat15Party ? { chat15Party } : {}),
+            }}
+          >
+            문의하기
+          </Link>
+        </Button>
+      </div>
       <PurposeNotice kind={purpose} />
       {purpose === "booking_availability" && (
         <fieldset className="space-y-2">
@@ -88,18 +102,6 @@ export function InquiryPurposeLauncher({ counselorId }: { counselorId: string })
           )}
         </fieldset>
       )}
-      <Button variant="outlineGold" asChild>
-        <Link
-          to="/messages"
-          search={{
-            counselorId,
-            ...(purpose ? { purpose } : {}),
-            ...(chat15Party ? { chat15Party } : {}),
-          }}
-        >
-          문의하기
-        </Link>
-      </Button>
     </div>
   );
 }

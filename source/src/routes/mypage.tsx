@@ -1,3 +1,4 @@
+import { ConsultRoomLink } from "@/components/consult-room";
 import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -40,7 +41,6 @@ import { CounselorLibrary } from "@/components/counselor-library";
 import { AccountPreferencesPanel } from "@/components/member-settings";
 import { MyBookingCalendar } from "@/components/my-booking-calendar";
 import { CancelBookingModal } from "@/components/cancel-booking-modal";
-import { CancelActionButton } from "@/components/cancel-action-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -87,6 +87,7 @@ export const Route = createFileRoute("/mypage")({
 });
 
 type Booking = {
+  is_instant?: boolean;
   id: string;
   tarotist_id?: string;
   payment_environment?: "live" | "simulation" | "provider_test";
@@ -118,10 +119,121 @@ const statusLabel = {
   cancelled: "취소",
 } as const;
 
-function getHoursUntilStart(b: Pick<Booking, "booking_date" | "booking_time">) {
-  const t = b.booking_time.length >= 8 ? b.booking_time.slice(0, 8) : `${b.booking_time}:00`;
-  const startMs = Date.parse(`${b.booking_date}T${t}+09:00`);
-  return (startMs - Date.now()) / (60 * 60 * 1000);
+function bookingStart(b: Pick<Booking, "booking_date" | "booking_time">) {
+  return Date.parse(`${b.booking_date}T${b.booking_time.slice(0, 5)}:00+09:00`);
+}
+
+function ConsultationShortcuts() {
+  return (
+    <>
+      <Button className="h-10 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
+        <Link to="/instant">실시간 상담</Link>
+      </Button>
+      <Button className="h-10 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
+        <Link to="/messages">문의 채팅</Link>
+      </Button>
+      <Button className="h-10 px-1.5 sm:px-3" size="sm" variant="outline" asChild>
+        <Link to="/payments/history">결제내역</Link>
+      </Button>
+    </>
+  );
+}
+
+function ReservationControls({
+  booking: b,
+  now,
+  openCancel,
+  cancelling,
+}: {
+  booking: Booking;
+  now: number;
+  openCancel: () => void;
+  cancelling: boolean;
+}) {
+  const live = !b.payment_environment || b.payment_environment === "live";
+  const pending = b.status === "pending_payment" && !b.paid_at;
+  const untilStart = bookingStart(b) - now;
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2 border-t border-gold/10 pt-3">
+      {live && pending && (
+        <Button variant="gold" size="sm" asChild>
+          <Link
+            to="/payments/checkout"
+            search={{ bookingId: b.id }}
+            data-testid="mypage-deposit-report-link"
+          >
+            입금 안내 · 보고
+          </Link>
+        </Button>
+      )}
+      {live && b.status === "confirmed" && <ConsultRoomLink bookingId={b.id} />}
+      {live && b.tarotist_id && (
+        <Button variant="outline" size="sm" asChild>
+          <Link to="/messages" search={{ counselorId: b.tarotist_id, bookingId: b.id }}>
+            이 예약 문의
+          </Link>
+        </Button>
+      )}
+      {b.is_instant && pending && live && (
+        <Button asChild size="sm" variant="ghost">
+          <Link to="/instant">미입금 취소</Link>
+        </Button>
+      )}
+      {(!b.is_instant || b.status === "confirmed") && (
+        <details className="w-full text-sm">
+          <summary className="w-fit cursor-pointer py-2 font-medium text-muted-foreground hover:text-foreground">
+            {b.is_instant ? "상담 상세" : "예약 관리"}
+          </summary>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/booking/$bookingId" params={{ bookingId: b.id }}>
+                예약 상세
+              </Link>
+            </Button>
+            {b.status === "confirmed" && live && (
+              <Button size="sm" variant="outline" asChild>
+                <Link to="/consultation/$bookingId" params={{ bookingId: b.id }}>
+                  상담 기록
+                </Link>
+              </Button>
+            )}
+            {!b.is_instant && untilStart > 0 && (
+              <Button size="sm" variant="outline" asChild>
+                <Link
+                  to="/booking-change/$bookingId"
+                  params={{ bookingId: b.id }}
+                  search={{ tab: "change" }}
+                >
+                  <Edit className="h-3.5 w-3.5" />
+                  시간 변경
+                </Link>
+              </Button>
+            )}
+            {!b.is_instant && untilStart >= 86400000 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={openCancel}
+                disabled={cancelling}
+                className="text-destructive hover:text-destructive"
+              >
+                <XIcon className="h-3.5 w-3.5" />
+                취소
+              </Button>
+            )}
+          </div>
+          {!b.is_instant && (
+            <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+              <AlertCircle className="h-3 w-3 shrink-0" />
+              {untilStart >= 86400000
+                ? "상담 시작 24시간 전까지 취소할 수 있어요."
+                : "상담 시작 24시간 이내에는 취소할 수 없어요."}
+            </p>
+          )}
+        </details>
+      )}
+    </div>
+  );
 }
 
 const statusBadgeClass: Record<keyof typeof statusLabel, string> = {
@@ -179,12 +291,7 @@ function MyPageMenuLinks({ signedIn }: { signedIn: boolean }) {
           </Link>
         )}
       </Button>
-      <Button asChild variant="outline">
-        <Link to="/payments/history">결제내역</Link>
-      </Button>
-      <Button variant="outline" asChild>
-        <Link to="/messages">문의 채팅</Link>
-      </Button>
+      {!signedIn && <ConsultationShortcuts />}
       <Button variant="outline" asChild>
         {signedIn ? (
           <Link to="/benefits" search={{ view: "coupons" }}>
@@ -545,7 +652,7 @@ function MyPageForAccount() {
       const bRes = await supabase
         .from("bookings")
         .select(
-          "id, tarotist_id, booking_date, booking_time, party_size, duration_min, status, price, paid_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
+          "id, tarotist_id, is_instant, booking_date, booking_time, party_size, duration_min, status, price, paid_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
         )
         .eq("user_id", userId)
         .order("booking_date", { ascending: false })
@@ -670,7 +777,7 @@ function MyPageForAccount() {
               const { data, error } = await supabase
                 .from("bookings")
                 .select(
-                  "id, booking_date, booking_time, party_size, duration_min, status, price, paid_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
+                  "id, tarotist_id, is_instant, booking_date, booking_time, party_size, duration_min, status, price, paid_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
                 )
                 .eq("id", next.id)
                 .maybeSingle();
@@ -695,17 +802,30 @@ function MyPageForAccount() {
   }, [userId]);
 
   const todayStr = kstParts().dateKey;
-  const isUpcomingStatus = (s: Booking["status"]) => s === "confirmed" || s === "pending_payment";
-
+  // 상담 시작과 종료는 기기 날짜 대신 한국 시간의 예약 시각을 기준으로 계산한다.
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const timer = window.setInterval(tick, 30000);
+    window.addEventListener("focus", tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
+  const currentBooking = (b: Booking) => {
+    if (b.status !== "confirmed" && b.status !== "pending_payment") return false;
+    return bookingStart(b) + (b.duration_min ?? 30) * 60_000 > now;
+  };
   const filteredBookings =
     statusFilter === "all" ? bookings : bookings.filter((b) => b.status === statusFilter);
-
-  const upcoming = filteredBookings.filter(
-    (b) => isUpcomingStatus(b.status) && b.booking_date >= todayStr,
-  );
-  const past = filteredBookings.filter(
-    (b) => !isUpcomingStatus(b.status) || b.booking_date < todayStr,
-  );
+  const upcoming = filteredBookings
+    .filter(currentBooking)
+    .sort(
+      (a, b) =>
+        Number(!!b.is_instant) - Number(!!a.is_instant) || bookingStart(a) - bookingStart(b),
+    );
+  const past = filteredBookings.filter((b) => !currentBooking(b));
 
   const openEdit = (b: Booking) => {
     setEditing(b);
@@ -853,7 +973,7 @@ function MyPageForAccount() {
     <div className="min-h-screen flex flex-col">
       <SiteHeader />
 
-      <main className="flex-1 container mx-auto px-4 py-12">
+      <main className="flex-1 container mx-auto max-w-4xl px-4 py-6 sm:py-10">
         {/* 프로필 */}
         <div className="flex items-center gap-4 mb-6 flex-wrap">
           <div className="relative group">
@@ -930,11 +1050,12 @@ function MyPageForAccount() {
           </Button>
         </div>
 
-        <section aria-label="내 서비스 바로가기" className="mb-6 space-y-3">
-          <MyPageMenuLinks signedIn />
+        <div className="mb-6 space-y-3">
           <CounselorWorkspaceLinks />
-          <OperationsWorkspaceLinks />
-        </section>
+          <nav className="grid grid-cols-3 gap-2 sm:flex" aria-label="상담 바로가기">
+            <ConsultationShortcuts />
+          </nav>
+        </div>
 
         {/* 예정된 예약 */}
         <Tabs defaultValue="bookings" className="w-full">
@@ -1043,11 +1164,15 @@ function MyPageForAccount() {
                     예약 내역 다시 불러오기
                   </Button>
                 </div>
+              ) : upcoming.length === 0 && statusFilter !== "all" ? (
+                past.length === 0 ? (
+                  <p className="py-4 text-sm text-muted-foreground">선택한 상태의 예약이 없어요.</p>
+                ) : null
               ) : upcoming.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-gold/30 p-10 text-center">
                   <p className="text-muted-foreground mb-4">예정된 상담이 없습니다.</p>
                   <Button variant="gold" asChild>
-                    <Link to="/consult">타로 예약하기</Link>
+                    <Link to="/consult">예약 상담 신청</Link>
                   </Button>
                 </div>
               ) : (
@@ -1059,7 +1184,8 @@ function MyPageForAccount() {
                     >
                       <div className="flex items-start justify-between gap-4 flex-wrap">
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-2">
+                          <div className="flex flex-wrap items-center gap-2 mb-2">
+                            {b.is_instant && <span className="text-xs text-gold">실시간 상담</span>}
                             {(() => {
                               const badge = getPaymentBadge(b);
                               return (
@@ -1092,7 +1218,12 @@ function MyPageForAccount() {
                               {b.payment_environment === "simulation" ? "로컬 모의" : "결제사 TEST"}
                             </p>
                           )}
-                          {b.paid_at ? (
+                          {b.is_instant && b.status === "pending_payment" && !b.paid_at && (
+                            <p className="mb-1 text-sm text-gold">
+                              수락 후 5분 안에 입금 보고를 마쳐 주세요.
+                            </p>
+                          )}
+                          {b.paid_at || b.is_instant ? (
                             <p
                               className="font-display text-lg font-semibold mb-2"
                               data-testid={`tarotist-text-${b.id}`}
@@ -1117,10 +1248,12 @@ function MyPageForAccount() {
                               <Calendar className="h-4 w-4 text-gold" />
                               {formatDate(b.booking_date)}
                             </span>
-                            <span className="flex items-center gap-1.5">
-                              <Clock className="h-4 w-4 text-gold" />
-                              {b.booking_time.slice(0, 5)}
-                            </span>
+                            {!b.is_instant && (
+                              <span className="flex items-center gap-1.5">
+                                <Clock className="h-4 w-4 text-gold" />
+                                {b.booking_time.slice(0, 5)}
+                              </span>
+                            )}
                             <span>
                               {b.party_size}명 · {b.duration_min}분
                             </span>
@@ -1134,83 +1267,13 @@ function MyPageForAccount() {
                                 {b.pending_reschedule_time.slice(0, 5)} (관리자 확인 중)
                               </p>
                             )}
-                          <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1">
-                            <AlertCircle className="h-3 w-3 shrink-0" />
-                            상담 시작 24시간 전까지 취소 시 전액 환불됩니다. 24시간 이내 예약은
-                            취소할 수 없습니다.
-                          </p>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          {b.tarotist_id && (
-                            <Button variant="outline" size="sm" asChild>
-                              <Link
-                                to="/messages"
-                                search={{ counselorId: b.tarotist_id, bookingId: b.id }}
-                              >
-                                이 예약 문의
-                              </Link>
-                            </Button>
-                          )}
-                          {b.status === "pending_payment" && !b.paid_at && (
-                            <Button variant="gold" size="sm" asChild>
-                              <Link
-                                to="/payments/checkout"
-                                search={{ bookingId: b.id }}
-                                data-testid="mypage-deposit-report-link"
-                              >
-                                <Sparkles className="h-3.5 w-3.5" />
-                                입금 보고
-                              </Link>
-                            </Button>
-                          )}
-                          {b.status === "pending_payment" && b.paid_at && (
-                            <Button variant="outline" size="sm" disabled>
-                              <Sparkles className="h-3.5 w-3.5" />
-                              결제 완료
-                            </Button>
-                          )}
-                          {b.status === "confirmed" && (
-                            <Button variant="gold" size="sm" asChild>
-                              <Link to="/consultation/$bookingId" params={{ bookingId: b.id }}>
-                                <Sparkles className="h-3.5 w-3.5" />
-                                상담 진행
-                              </Link>
-                            </Button>
-                          )}
-                          {b.status !== "cancelled" && b.status !== "completed" && (
-                            <Button variant="outline" size="sm" asChild>
-                              <Link
-                                to="/booking-change/$bookingId"
-                                params={{ bookingId: b.id }}
-                                search={{ tab: "change" }}
-                              >
-                                <Edit className="h-3.5 w-3.5" />
-                                시간 변경
-                              </Link>
-                            </Button>
-                          )}
-                          {(() => {
-                            const hours = getHoursUntilStart(b);
-                            const canCancel = hours >= 24;
-                            return canCancel ? (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => cancel.openCancelModal(b)}
-                                disabled={cancel.cancelling}
-                                className="text-destructive hover:text-destructive"
-                              >
-                                <XIcon className="h-3.5 w-3.5" />
-                                취소
-                              </Button>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-xs text-destructive px-2 py-1 rounded-md border border-destructive/30 bg-destructive/10">
-                                <AlertCircle className="h-3 w-3" />
-                                취소 불가
-                              </span>
-                            );
-                          })()}
-                        </div>
+                        <ReservationControls
+                          booking={b}
+                          now={now}
+                          openCancel={() => cancel.openCancelModal(b)}
+                          cancelling={cancel.cancelling}
+                        />
                       </div>
                     </div>
                   ))}
@@ -1232,7 +1295,8 @@ function MyPageForAccount() {
                         <div>
                           <p className="font-medium">{b.tarotists?.name}</p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            {formatDate(b.booking_date)} · {b.booking_time.slice(0, 5)}
+                            {formatDate(b.booking_date)} ·{" "}
+                            {b.is_instant ? "실시간 상담" : b.booking_time.slice(0, 5)}
                           </p>
                           <p className="text-xs text-muted-foreground mt-1">
                             {b.party_size}명 · {b.duration_min}분 · 예약 금액{" "}
@@ -1240,28 +1304,45 @@ function MyPageForAccount() {
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          {b.tarotist_id && (
-                            <Button variant="outline" size="sm" asChild>
-                              <Link
-                                to="/messages"
-                                search={{ counselorId: b.tarotist_id, bookingId: b.id }}
-                              >
-                                지난 예약 문의
-                              </Link>
-                            </Button>
-                          )}
+                          {b.tarotist_id &&
+                            (!b.payment_environment || b.payment_environment === "live") && (
+                              <Button variant="outline" size="sm" asChild>
+                                <Link
+                                  to="/messages"
+                                  search={{ counselorId: b.tarotist_id, bookingId: b.id }}
+                                >
+                                  지난 예약 문의
+                                </Link>
+                              </Button>
+                            )}
                           <span
                             className={`text-xs px-2 py-0.5 rounded-md border ${getPaymentBadge(b).className}`}
                           >
                             {getPaymentBadge(b).label}
                           </span>
-                          {(b.status === "confirmed" || b.status === "completed") && (
-                            <Button variant="outlineGold" size="sm" asChild>
-                              <Link to="/consultation/$bookingId" params={{ bookingId: b.id }}>
-                                상담 기록
-                              </Link>
-                            </Button>
-                          )}
+                          {(b.status === "confirmed" ||
+                            b.status === "completed" ||
+                            (b.status === "cancelled" &&
+                              b.is_instant &&
+                              b.paid_at &&
+                              b.payment_environment === "live")) &&
+                            (!b.payment_environment || b.payment_environment === "live") && (
+                              <Button variant="outline" size="sm" asChild>
+                                <Link to="/consult-room/$bookingId" params={{ bookingId: b.id }}>
+                                  {b.is_instant && b.status !== "completed"
+                                    ? "입장·환불 확인"
+                                    : "대화 내역"}
+                                </Link>
+                              </Button>
+                            )}
+                          {(b.status === "confirmed" || b.status === "completed") &&
+                            (!b.payment_environment || b.payment_environment === "live") && (
+                              <Button variant="gold" size="sm" asChild>
+                                <Link to="/consultation/$bookingId" params={{ bookingId: b.id }}>
+                                  상담 기록
+                                </Link>
+                              </Button>
+                            )}
                           {b.status === "completed" && b.tarotist_id && (
                             <Button variant="outline" size="sm" asChild>
                               <Link to="/consult" search={{ tarotistId: b.tarotist_id }}>
@@ -1372,6 +1453,16 @@ function MyPageForAccount() {
             </section>
           </TabsContent>
         </Tabs>
+        <div className="mt-6 empty:hidden">
+          <OperationsWorkspaceLinks />
+        </div>
+        <section
+          aria-label="내 서비스 바로가기"
+          className="mt-10 space-y-4 border-t border-gold/15 pt-6"
+        >
+          <h2 className="font-display text-xl font-semibold">내 서비스 바로가기</h2>
+          <MyPageMenuLinks signedIn />
+        </section>
       </main>
 
       {/* 시간 변경 다이얼로그 */}

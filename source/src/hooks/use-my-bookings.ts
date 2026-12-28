@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
-import { reportPaymentFn } from "@/lib/report-payment.functions";
-import { toast } from "@/lib/toast-dedupe";
 
 export type MyBooking = {
+  is_instant?: boolean;
   id: string;
   booking_date: string;
   booking_time: string;
@@ -22,14 +20,12 @@ export type MyBooking = {
 type MyBookingList = { status: "loading" | "error" } | { status: "ready"; rows: MyBooking[] };
 
 export const myBookingFields =
-  "id, booking_date, booking_time, party_size, duration_min, price, status, paid_at, tarotist_id, payment_status, refund_amount, refunded_at" as const;
+  "id, is_instant, booking_date, booking_time, party_size, duration_min, price, status, paid_at, tarotist_id, payment_status, refund_amount, refunded_at" as const;
 
 export function useMyBookings(userId: string | undefined) {
   const [mine, setMine] = useState<MyBookingList>({ status: "loading" });
-  const [busyId, setBusyId] = useState<string | null>(null);
   const active = useRef(false);
   const mineRequest = useRef(0);
-  const callReport = useServerFn(reportPaymentFn);
 
   const loadMine = useCallback(async () => {
     if (!userId || !active.current) return;
@@ -68,24 +64,5 @@ export function useMyBookings(userId: string | undefined) {
     );
   }
 
-  const reportOne = async (id: string, depositor: string) => {
-    if (depositor.trim().length < 1) {
-      toast.error("입금자명을 입력해주세요");
-      return;
-    }
-    setBusyId(id);
-    try {
-      await callReport({ data: { bookingId: id, depositorName: depositor.trim() } });
-      if (!active.current) return;
-      toast.success("입금 보고가 접수됐어요");
-      await loadMine();
-    } catch (e) {
-      if (!active.current) return;
-      toast.error(e instanceof Error ? e.message : "입금 보고에 실패했어요");
-    } finally {
-      if (active.current) setBusyId(null);
-    }
-  };
-
-  return { mine, loadMine, updateBooking, busyId, reportOne };
+  return { mine, loadMine, updateBooking };
 }

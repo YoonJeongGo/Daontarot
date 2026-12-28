@@ -6,7 +6,13 @@ import {
   counselorBookingsHref,
   type CounselorBookingSearch,
 } from "@/lib/counselor-bookings";
-const fx = vi.hoisted(() => ({ actor: "a" as string | null, list: vi.fn(), access: vi.fn() }));
+const fx = vi.hoisted(() => ({
+  open: vi.fn(),
+  navigate: vi.fn(),
+  actor: "a" as string | null,
+  list: vi.fn(),
+  access: vi.fn(),
+}));
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({ user: fx.actor ? { id: fx.actor } : null, loading: false }),
 }));
@@ -16,9 +22,28 @@ vi.mock("@/lib/counselor-bookings.functions", () => ({
   getCounselorWorkspaceAccessFn: fx.access,
 }));
 vi.mock("@/lib/inquiry-quotes.functions", () => ({ listCounselorQuoteRoomsFn: vi.fn() }));
+vi.mock("@/lib/teacher-inbox.functions", () => ({
+  teacherOpenBookingInquiryFn: fx.open,
+  teacherInboxFn: async ({
+    data,
+  }: {
+    data: { actorId: string; counselorId: string; bookingIds: string[] };
+  }) => ({
+    actorId: data.actorId,
+    counselorId: data.counselorId,
+    linked: data.bookingIds.map((bookingId) => ({ bookingId, roomId: "inquiry-1" })),
+  }),
+}));
+vi.mock("@/lib/use-inquiry-chat", () => ({ useInquiryEvents: vi.fn() }));
+vi.mock("@/components/consult-room", () => ({
+  ConsultRoomLink: ({ bookingId }: { bookingId: string }) => (
+    <a href={"/consult-room/" + bookingId}>상담 채팅방</a>
+  ),
+}));
 vi.mock("./site-header", () => ({ SiteHeader: () => null }));
 vi.mock("./site-footer", () => ({ SiteFooter: () => null }));
 vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => fx.navigate,
   Link: ({
     to,
     params,
@@ -26,13 +51,13 @@ vi.mock("@tanstack/react-router", () => ({
     children,
   }: {
     to: string;
-    params?: { bookingId?: string };
+    params?: { bookingId?: string; roomId?: string };
     search?: Record<string, string>;
     children: ReactNode;
   }) => (
     <a
       href={
-        to.replace("$bookingId", params?.bookingId ?? "") +
+        to.replace("$bookingId", params?.bookingId ?? "").replace("$roomId", params?.roomId ?? "") +
         (search ? "?" + new URLSearchParams(search) : "")
       }
     >
@@ -47,6 +72,7 @@ const first = { id: "20000000-0000-4000-8000-000000000001", name: "첫 프로필
 const row = {
   id: "30000000-0000-4000-8000-000000000001",
   booking_date: "2026-11-05",
+  is_instant: true,
   booking_time: "10:00:00",
   status: "confirmed",
   duration_min: 30,
@@ -87,7 +113,17 @@ describe("assigned reservation list", () => {
     fx.access.mockResolvedValue({ actorId: "b", ownsProfile: true, hasActiveProfile: true });
     view.rerender(<CounselorWorkspaceLinks />);
     expect(screen.queryByRole("link", { name: "담당 예약 내역" })).not.toBeInTheDocument();
-    await screen.findByRole("link", { name: "일정 관리" });
+    const manage = await screen.findByText("일정·소개 등 업무 관리");
+    expect(manage.closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByRole("link", { name: "선생님 상담실" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "담당 예약 내역" })).toBeVisible();
+    fireEvent.click(manage);
+    expect(manage.closest("details")).toHaveAttribute("open");
+    expect(screen.getByRole("link", { name: "일정 관리" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "선생님 상담실" })).toHaveAttribute(
+      "href",
+      "/counselor-dashboard",
+    );
     expect(screen.getByRole("link", { name: "담당 후기와 답글" })).toHaveAttribute(
       "href",
       "/tarotist-availability?view=reviews",
@@ -111,12 +147,26 @@ describe("assigned reservation list", () => {
       target: { value: "confirmed" },
     });
     await screen.findByText("1 / 2 페이지 · 11개");
-    const link = within(screen.getByRole("list", { name: "담당 예약" })).getByRole("link");
+    const links = within(screen.getByRole("list", { name: "담당 예약" }));
+    const link = links.getByRole("link", { name: /2026-11-05/ });
+    expect(links.getByRole("link", { name: "상담 기록" })).toHaveAttribute(
+      "href",
+      "/consultation/" + row.id,
+    );
+    expect(links.getByRole("link", { name: "상담 채팅방" })).toHaveAttribute(
+      "href",
+      "/consult-room/" + row.id,
+    );
+    expect(await links.findByRole("link", { name: "고객 문의" })).toHaveAttribute(
+      "href",
+      "/messages/inquiry-1",
+    );
     const url = new URL(link.getAttribute("href")!, "https://app.test");
     expect(url.pathname).toBe("/booking/" + row.id);
     expect(url.searchParams.get("bookingListReturn")).toBe(
       counselorBookingsHref({ profile: first.id, status: "confirmed", page: 1 }),
     );
+    expect(link).toHaveTextContent("실시간 상담");
     expect(link).toHaveTextContent("3명");
     expect(link).toHaveTextContent("30분");
     expect(link).toHaveTextContent("150,000원");

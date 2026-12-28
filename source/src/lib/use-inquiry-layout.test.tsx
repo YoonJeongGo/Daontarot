@@ -18,7 +18,11 @@ function Timeline({ rows, mark }: { rows: InquiryMessage[]; mark: (seq: number) 
     <>
       <div ref={scroll.viewportRef} onScroll={scroll.onScroll} data-testid="viewport">
         {rows.map((m) => (
-          <p key={m.seq} data-inquiry-seq={m.seq}>
+          <p
+            key={m.seq}
+            data-inquiry-seq={m.seq}
+            data-inquiry-unread={m.body === "첫 미읽음" ? true : undefined}
+          >
             {m.body}
           </p>
         ))}
@@ -51,6 +55,23 @@ function geometry() {
   return viewport;
 }
 describe("inquiry reading position", () => {
+  it("opens a long unread thread at its first unread message and counts incoming messages only", () => {
+    const mark = vi.fn();
+    const view = render(<Timeline rows={[]} mark={mark} />);
+    const viewport = geometry();
+    const rows = messages(1, 2, 3, 4, 5, 6);
+    rows[1].body = "첫 미읽음";
+    view.rerender(<Timeline rows={rows} mark={mark} />);
+    expect(viewport.scrollTop).toBe(92);
+    expect(mark).not.toHaveBeenCalled();
+    const extra = messages(7, 8);
+    extra[0].mine = true;
+    view.rerender(<Timeline rows={[...rows, ...extra]} mark={mark} />);
+    expect(screen.getByRole("status")).toHaveTextContent("1");
+    expect(mark).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("최신 대화"));
+    expect(mark).toHaveBeenLastCalledWith(8);
+  });
   it("keeps older reading position and unread notices until the reader chooses latest", () => {
     const mark = vi.fn();
     const view = render(<Timeline rows={messages(1, 2, 3, 4, 5)} mark={mark} />);
@@ -68,6 +89,44 @@ describe("inquiry reading position", () => {
     expect(viewport.scrollTop).toBe(500);
     expect(screen.getByRole("status")).toHaveTextContent("0");
     expect(mark).toHaveBeenLastCalledWith(7);
+  });
+  it("resumes following when a larger viewport reveals the last row without a scroll event", () => {
+    let resize!: () => void;
+    class Observer {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", Observer);
+    try {
+      const mark = vi.fn();
+      const view = render(<Timeline rows={messages(1, 2, 3, 4, 5)} mark={mark} />);
+      const viewport = geometry();
+      viewport.scrollTop = 0;
+      fireEvent.scroll(viewport);
+      mark.mockClear();
+      view.rerender(<Timeline rows={messages(1, 2, 3, 4, 5, 6)} mark={mark} />);
+      Object.defineProperty(viewport, "clientHeight", { value: 350 });
+      act(() => resize());
+      expect(mark).not.toHaveBeenCalled();
+      expect(screen.getByRole("status")).toHaveTextContent("1");
+      Object.defineProperty(viewport, "clientHeight", { value: 600 });
+      act(() => resize());
+      expect(mark).toHaveBeenLastCalledWith(6);
+      expect(screen.getByRole("status")).toHaveTextContent("0");
+      view.rerender(<Timeline rows={messages(1, 2, 3, 4, 5, 6, 7)} mark={mark} />);
+      expect(viewport.scrollTop).toBe(100);
+      expect(mark).toHaveBeenLastCalledWith(7);
+      // Chromium can emit a scroll event before the resize observer on rotation.
+      Object.defineProperty(viewport, "clientHeight", { value: 300 });
+      fireEvent.scroll(viewport);
+      act(() => resize());
+      expect(viewport.scrollTop).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it("retains the visible message anchor when an older page is prepended", () => {
     const mark = vi.fn();

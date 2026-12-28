@@ -95,6 +95,7 @@ export const Route = createFileRoute("/booking-change/$bookingId")({
 });
 
 type Booking = {
+  is_instant?: boolean;
   id: string;
   user_id: string;
   tarotist_id: string;
@@ -398,7 +399,7 @@ function BookingChangeContent() {
       const { data, error } = await supabase
         .from("bookings")
         .select(
-          "id, user_id, tarotist_id, booking_date, booking_time, status, paid_at, payment_method, depositor_name, price, party_size, duration_min, pending_reschedule_date, pending_reschedule_time, reschedule_status, tarotists ( name, title )",
+          "id, is_instant, user_id, tarotist_id, booking_date, booking_time, status, paid_at, payment_method, depositor_name, price, party_size, duration_min, pending_reschedule_date, pending_reschedule_time, reschedule_status, tarotists ( name, title )",
         )
         .eq("id", bookingId)
         .maybeSingle();
@@ -1004,6 +1005,18 @@ function BookingChangeContent() {
   }
 
   if (!booking) return null;
+  if (booking.is_instant)
+    return (
+      <div>
+        <SiteHeader />
+        <main className="container mx-auto space-y-4 px-4 py-8">
+          <h1>실시간 상담은 예약 시간을 바꿀 수 없어요.</h1>
+          <Button asChild>
+            <Link to="/instant">신청 현황 보기</Link>
+          </Button>
+        </main>
+      </div>
+    );
 
   return (
     <div className="min-h-screen flex flex-col">

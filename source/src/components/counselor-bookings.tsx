@@ -14,6 +14,8 @@ import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./site-footer";
 import { SupportLoadState, SupportPager, supportInput } from "./support-ui";
 import { Button } from "./ui/button";
+import { TeacherBookingActions, TeacherBookingMode } from "./teacher-booking-actions";
+import { useTeacherInbox } from "@/lib/use-teacher-inbox";
 
 type Props = {
   search: CounselorBookingSearch;
@@ -114,40 +116,13 @@ function OwnedBookings({ actorId, search, change }: Props & { actorId: string })
               {!data.items.length ? (
                 <p>조건에 맞는 예약이 없어요.</p>
               ) : (
-                <ul className="space-y-2" aria-label="담당 예약">
-                  {data.items.map((row) => (
-                    <li key={row.id}>
-                      <Link
-                        to="/booking/$bookingId"
-                        params={{ bookingId: row.id }}
-                        search={{
-                          bookingListReturn: counselorBookingsHref({
-                            ...search,
-                            profile: data.profile!.id,
-                            page: data.page,
-                          }),
-                        }}
-                        className="block space-y-1 rounded-lg border px-4 py-3 break-words"
-                      >
-                        <strong>
-                          {row.booking_date} · {row.booking_time.slice(0, 5)}
-                        </strong>
-                        <span className="block">
-                          {counselorBookingLabels[
-                            row.status as keyof typeof counselorBookingLabels
-                          ] ?? row.status}
-                        </span>
-                        <span className="block text-sm">
-                          {row.party_size == null ? "인원 미확인" : row.party_size + "명"} ·{" "}
-                          {row.duration_min}분 ·{" "}
-                          {row.price == null
-                            ? "금액 미확인"
-                            : row.price.toLocaleString("ko-KR") + "원"}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
+                <AssignedRows
+                  key={data.profile.id}
+                  actorId={actorId}
+                  counselorId={data.profile.id}
+                  items={data.items}
+                  search={{ ...search, profile: data.profile.id, page: data.page }}
+                />
               )}
               <SupportPager
                 page={data.page}
@@ -162,6 +137,75 @@ function OwnedBookings({ actorId, search, change }: Props & { actorId: string })
       <Link className="underline" to="/mypage">
         마이페이지로
       </Link>
+    </>
+  );
+}
+
+function AssignedRows({
+  actorId,
+  counselorId,
+  items,
+  search,
+}: {
+  actorId: string;
+  counselorId: string;
+  items: Awaited<ReturnType<typeof listCounselorBookingsFn>>["items"];
+  search: CounselorBookingSearch;
+}) {
+  const inbox = useTeacherInbox(
+    actorId,
+    counselorId,
+    items.map((row) => row.id),
+  );
+  return (
+    <>
+      {inbox.error && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>연결된 고객 문의를 확인하지 못했어요.</span>
+          <Button size="sm" variant="outline" onClick={inbox.reload}>
+            다시 확인
+          </Button>
+          <Link className="underline" to="/messages">
+            문의함 열기
+          </Link>
+        </div>
+      )}
+      <ul className="space-y-2" aria-label="담당 예약">
+        {items.map((row) => (
+          <li key={row.id} className="rounded-xl border bg-card/40">
+            <Link
+              to="/booking/$bookingId"
+              params={{ bookingId: row.id }}
+              search={{
+                bookingListReturn: counselorBookingsHref(search),
+              }}
+              className="block space-y-1 rounded-lg px-4 py-3 break-words hover:bg-gold/5"
+            >
+              <strong>
+                {row.booking_date} · {row.is_instant ? null : row.booking_time.slice(0, 5)}
+              </strong>{" "}
+              <TeacherBookingMode instant={row.is_instant} />
+              <span className="block">
+                {counselorBookingLabels[row.status as keyof typeof counselorBookingLabels] ??
+                  row.status}
+              </span>
+              <span className="block text-sm">
+                {row.party_size == null ? "인원 미확인" : row.party_size + "명"} ·{" "}
+                {row.duration_min}분 ·{" "}
+                {row.price == null ? "금액 미확인" : row.price.toLocaleString("ko-KR") + "원"}
+              </span>
+            </Link>
+            <TeacherBookingActions
+              schedule={row}
+              actorId={actorId}
+              canOpen={inbox.data?.startable?.includes(row.id)}
+              bookingId={row.id}
+              status={row.status}
+              roomId={inbox.links.get(row.id)}
+            />
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

@@ -139,3 +139,48 @@ it.each(["returned error", "rejected request"])(
     }
   },
 );
+
+it("keeps instant payment, room, and refund actions separate from scheduled cancellation", async () => {
+  const instant = { ...first, is_instant: true };
+  const paid = { ...instant, payment_status: "paid", paid_at: "2099-05-06T00:59:00Z" };
+  installRouteHarness({
+    reset: true,
+    auth: { user: { id: actor } },
+    supabase: makeSupabaseClient({
+      bookings: {
+        list: [
+          instant,
+          { ...paid, id: second.id, status: "confirmed" },
+          {
+            ...paid,
+            id: "30000000-0000-4000-8000-000000000003",
+            status: "cancelled",
+            refund_amount: 50000,
+          },
+          { ...paid, id: "30000000-0000-4000-8000-000000000004", status: "completed" },
+        ],
+      },
+    }),
+  });
+  const { ReservePage } = await import("./reserve");
+  render(<ReservePage />);
+  const [pending, confirmed, cancelled, completed] =
+    await screen.findAllByTestId("reserve-my-booking");
+  expect(within(pending).getByText("입금 안내 · 보고")).toHaveAttribute("to", "/payments/checkout");
+  expect(within(pending).getByText("미입금 취소")).toHaveAttribute("to", "/instant");
+  expect(within(confirmed).getByText("상담 채팅방")).toHaveAttribute(
+    "to",
+    "/consult-room/$bookingId",
+  );
+  expect(within(cancelled).getByText("입장·환불 확인")).toHaveAttribute(
+    "to",
+    "/consult-room/$bookingId",
+  );
+  expect(within(cancelled).getByText("환불 승인 · 송금 대기")).toBeVisible();
+  expect(within(completed).getByText("상담 기록")).toHaveAttribute(
+    "to",
+    "/consultation/$bookingId",
+  );
+  expect(screen.queryByRole("button", { name: "취소" })).not.toBeInTheDocument();
+  expect(screen.getAllByText("이 예약 문의")).toHaveLength(4);
+});

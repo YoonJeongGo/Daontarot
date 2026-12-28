@@ -26,6 +26,8 @@ vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth:
 import {
   getInquiryRestrictionFn,
   inquiryPhoneTrialFn,
+  getInquiryMessagesFn,
+  sendInquiryMessageFn,
   listInquiryRoomsByStatusFn,
   listInquiryRoomsFn,
   restrictInquiryPeerFn,
@@ -216,5 +218,55 @@ describe("participant restriction RPC response boundary (mock provider, not actu
     mocks.rpc.mockReset().mockRejectedValue(new Error("응답 유실"));
     await expect(restrict()).rejects.toThrow("응답 유실");
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("문의 메시지 조회와 발송", () => {
+  const data = {
+    roomId,
+    body: "질문",
+    expectedActorId: mocks.actorId,
+    requestId: "40000000-0000-4000-8000-000000000001",
+  };
+  it("계정이 바뀐 경우 서버가 발송을 차단하고 수신 확인에 이상이 있으면 실패로 처리한다", async () => {
+    await expect(
+      sendInquiryMessageFn({ data: { ...data, expectedActorId: otherActor } }),
+    ).rejects.toThrow("계정이 변경");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    for (const receipt of [
+      { actorId: otherActor, seq: 1, duplicate: false },
+      { actorId: mocks.actorId, seq: 0, duplicate: true },
+    ]) {
+      mocks.rpc.mockResolvedValueOnce({ data: receipt, error: null });
+      await expect(sendInquiryMessageFn({ data })).rejects.toThrow("문의 상태");
+    }
+    expect(mocks.rpc).toHaveBeenCalledWith("send_inquiry_message", {
+      _room_id: roomId,
+      _body: data.body,
+      _request_id: data.requestId,
+    });
+  });
+  it("다른 방이나 불명확한 권한을 거부하고 필요한 메시지 필드만 반환한다", async () => {
+    const page = {
+      actorId: mocks.actorId,
+      room,
+      messages: [
+        { seq: 2, mine: false, body: "답변", createdAt: room.updatedAt, internal: "비공개" },
+      ],
+      hasMore: false,
+      hasEarlier: true,
+    };
+    const get = () => getInquiryMessagesFn({ data: { roomId } });
+    for (const invalid of [
+      { ...room, id: counselorId },
+      { ...room, canSend: undefined },
+    ]) {
+      mocks.rpc.mockResolvedValueOnce({ data: { ...page, room: invalid }, error: null });
+      await expect(get()).rejects.toThrow();
+    }
+    mocks.rpc.mockResolvedValueOnce({ data: page, error: null });
+    const result = await get();
+    expect(result.messages[0].body).toBe("답변");
+    expect(result.messages[0]).not.toHaveProperty("internal");
   });
 });

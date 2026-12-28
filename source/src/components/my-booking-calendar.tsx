@@ -12,6 +12,9 @@ type CalendarBooking = {
   id: string;
   booking_date: string;
   booking_time: string;
+  is_instant?: boolean;
+  paid_at?: string | null;
+  payment_environment?: string;
   status: string;
   tarotists?: { name: string } | null;
 };
@@ -77,14 +80,23 @@ export function MyBookingCalendar({
                   <div className="min-w-0 max-w-full [overflow-wrap:anywhere]">
                     <p>{booking.tarotists?.name ?? "타로 선생님"}</p>
                     <p className="text-sm text-muted-foreground">
-                      {booking.booking_time.slice(0, 5)} ·{" "}
+                      {booking.is_instant ? "실시간 상담" : booking.booking_time.slice(0, 5)} ·{" "}
                       {statusLabels[booking.status] ?? booking.status}
                     </p>
                   </div>
                   <Button variant="outline" size="sm" asChild>
-                    <Link to="/booking/$bookingId" params={{ bookingId: booking.id }}>
-                      예약 상세
-                    </Link>
+                    {booking.is_instant &&
+                    booking.status === "cancelled" &&
+                    booking.paid_at &&
+                    booking.payment_environment === "live" ? (
+                      <Link to="/consult-room/$bookingId" params={{ bookingId: booking.id }}>
+                        입장·환불 확인
+                      </Link>
+                    ) : (
+                      <Link to="/booking/$bookingId" params={{ bookingId: booking.id }}>
+                        예약 상세
+                      </Link>
+                    )}
                   </Button>
                 </li>
               ))}

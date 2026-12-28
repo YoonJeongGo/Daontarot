@@ -14,9 +14,11 @@ import {
 export function TarotistCustomerBlocks({
   tarotistId,
   adminReview = false,
+  onReviewCustomer,
 }: {
   tarotistId: string;
   adminReview?: boolean;
+  onReviewCustomer?: (customerId: string) => void;
 }) {
   const [relationships, setRelationships] = useState<CustomerRelationship[]>([]),
     [blocks, setBlocks] = useState<CustomerBlock[]>([]),
@@ -119,6 +121,9 @@ export function TarotistCustomerBlocks({
               value={customer}
               onChange={(e) => {
                 setCustomer(e.target.value);
+                setReasonCode(
+                  blocks.find((b) => b.customer_id === e.target.value)?.reason_code ?? "safety",
+                );
                 setConfirmed(false);
                 setNote("");
               }}
@@ -226,6 +231,17 @@ export function TarotistCustomerBlocks({
                 >
                   이 고객 선택
                 </Button>
+                {adminReview && onReviewCustomer && row.is_active && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mt-2"
+                    disabled={saving}
+                    onClick={() => onReviewCustomer(row.customer_id)}
+                  >
+                    고객 차단 사유·제재 검토
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

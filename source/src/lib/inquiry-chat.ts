@@ -32,7 +32,11 @@ export const inquiryMessagesSchema = inquiryRoomSchema
   .strict()
   .refine((v) => v.afterSeq === null || v.beforeSeq === null);
 export const inquirySendSchema = inquiryRoomSchema
-  .extend({ body: z.string().trim().min(1).max(4000), requestId: uuid })
+  .extend({
+    body: z.string().trim().min(1).max(4000),
+    requestId: uuid,
+    expectedActorId: uuid.optional(),
+  })
   .strict();
 export const inquiryReadSchema = inquiryRoomSchema.extend({ throughSeq: sequence }).strict();
 export const inquiryRestrictSchema = inquiryRoomSchema
@@ -143,6 +147,25 @@ export const inquiryRoomResponseSchema = z.object({
     })
     .nullable()
     .optional(),
+});
+export const inquiryPageResponseSchema = z.object({
+  actorId: uuid,
+  room: inquiryRoomResponseSchema,
+  messages: z.array(
+    z.object({
+      seq: sequence.min(1),
+      mine: z.boolean(),
+      body: z.string(),
+      createdAt: z.string(),
+    }),
+  ),
+  hasEarlier: z.boolean(),
+  hasMore: z.boolean(),
+});
+export const inquirySendReceiptSchema = z.object({
+  actorId: uuid,
+  seq: sequence.min(1),
+  duplicate: z.boolean(),
 });
 export const inquiryRoomsResponseSchema = z.object({
   actorId: uuid,

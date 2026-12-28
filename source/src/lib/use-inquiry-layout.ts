@@ -35,6 +35,7 @@ const bottomDistance = (element: HTMLElement) =>
 export function useInquiryScroll(messages: InquiryMessage[], markRead: (sequence: number) => void) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const observedSize = useRef<{ width: number; height: number } | null>(null);
   const previous = useRef<{ first: number; last: number } | null>(null);
   const anchor = useRef<{ sequence: string; offset: number } | null>(null);
   const current = useRef({ messages, markRead });
@@ -74,6 +75,14 @@ export function useInquiryScroll(messages: InquiryMessage[], markRead: (sequence
   const onScroll = useCallback(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
+    // A resize can clamp scrollTop before ResizeObserver runs. Keep following in that case.
+    const size = observedSize.current;
+    if (
+      following.current &&
+      size &&
+      (size.width !== viewport.clientWidth || size.height !== viewport.clientHeight)
+    )
+      return;
     following.current = bottomDistance(viewport) <= 48;
     setAtLatest(following.current);
     captureAnchor();
@@ -89,7 +98,17 @@ export function useInquiryScroll(messages: InquiryMessage[], markRead: (sequence
     const first = messages[0].seq;
     const last = messages.at(-1)!.seq;
     const old = previous.current;
-    if (!old || following.current) {
+    const unread = !old && viewport.querySelector<HTMLElement>("[data-inquiry-unread]");
+    if (unread && viewport.clientHeight > 0) {
+      const top = unread.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+      viewport.scrollTop = Math.max(0, viewport.scrollTop + top - 8);
+      if (bottomDistance(viewport) <= 48) jumpToLatest();
+      else {
+        following.current = false;
+        setAtLatest(false);
+        captureAnchor();
+      }
+    } else if (!old || following.current) {
       jumpToLatest();
     } else {
       if (first < old.first && anchor.current) {
@@ -103,24 +122,30 @@ export function useInquiryScroll(messages: InquiryMessage[], markRead: (sequence
         }
       }
       if (last > old.last)
-        setNewMessages((count) => count + messages.filter((m) => m.seq > old.last).length);
+        setNewMessages(
+          (count) => count + messages.filter((m) => !m.mine && m.seq > old.last).length,
+        );
       captureAnchor();
     }
     previous.current = { first, last };
   }, [messages, jumpToLatest, captureAnchor]);
 
   useEffect(() => {
+    const viewport = viewportRef.current;
     const resized = () => {
-      if (following.current) jumpToLatest();
+      if (!viewport) return;
+      observedSize.current = { width: viewport.clientWidth, height: viewport.clientHeight };
+      // Closing the keyboard may reveal the entire history without firing a scroll event.
+      if (following.current || bottomDistance(viewport) <= 1) jumpToLatest();
     };
     const visible = () => {
       if (following.current) acknowledge();
     };
-    const viewport = viewportRef.current;
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resized);
     if (viewport) observer?.observe(viewport);
     document.addEventListener("visibilitychange", visible);
     return () => {
+      observedSize.current = null;
       observer?.disconnect();
       document.removeEventListener("visibilitychange", visible);
     };

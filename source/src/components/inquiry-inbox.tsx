@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { listInquiryRoomsByStatusFn } from "@/lib/inquiry-chat.functions";
+import { inquiryConnectionLabel } from "@/lib/inquiry-display";
 import { inquiryInboxStatuses } from "@/lib/inquiry-chat";
 import { inquiryPurposeLabels } from "@/lib/inquiry-purpose";
 import {
@@ -70,22 +71,25 @@ export function InquiryInboxList({
   return (
     <div className="space-y-5">
       {children}
-      <Button asChild variant="outlineGold">
-        <Link to="/counselors">선생님 찾기</Link>
-      </Button>
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-        <label className="min-w-0 flex-1 space-y-2 text-sm">
-          대화 상대
+      <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
+        <label className="min-w-0 flex-1 basis-40 text-sm">
+          <span className="sr-only">대화 상대</span>
           <input
             className={catalogFieldClass}
             value={query}
             maxLength={80}
+            type="text"
+            placeholder="대화 상대 이름으로 찾기"
+            autoComplete="off"
             data-testid="inquiry-inbox-query"
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
         <Button type="submit" variant="outlineGold">
           검색
+        </Button>
+        <Button asChild variant="gold">
+          <Link to="/counselors">선생님 찾기</Link>
         </Button>
       </form>
       <nav aria-label="문의·예약 상태" className="flex flex-wrap gap-2">
@@ -94,6 +98,7 @@ export function InquiryInboxList({
             key={status}
             type="button"
             variant={state.status === status ? "gold" : "outline"}
+            className="rounded-full px-3 text-xs"
             aria-pressed={state.status === status}
             data-testid={`inquiry-status-${status}`}
             onClick={() => onStateChange({ ...state, status, page: 1, position: 0 })}
@@ -107,8 +112,9 @@ export function InquiryInboxList({
         ))}
       </nav>
       <p role="status" className="text-xs text-muted-foreground">
-        {connection === "connected" ? "연결됨" : "연결 확인 중"}
-        {result.loading && " · 문의 목록 조회 중"}
+        {inquiryConnectionLabel(connection)}
+        {result.loading && !data && " · 문의 목록 조회 중"}
+        {data && ` · 대화방 ${data.total}개`}
       </p>
       {result.error && <CatalogFailure message={result.error} retry={result.reload} />}
       {data && (
@@ -122,7 +128,7 @@ export function InquiryInboxList({
                   key={room.id}
                   data-testid="inquiry-room-card"
                   data-room-id={room.id}
-                  className="space-y-3 rounded-xl border border-gold/20 p-4"
+                  className={`space-y-3 rounded-2xl border p-4 hover:border-gold/50 ${room.unreadCount > 0 ? "border-gold/40 bg-gold/5" : "border-border bg-card/60"}`}
                 >
                   <Link
                     to="/messages/$roomId"
@@ -151,15 +157,24 @@ export function InquiryInboxList({
                     }}
                   >
                     <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg bg-secondary px-2 py-1 text-xs text-secondary-foreground">
+                        {room.amCustomer ? "선생님" : "손님"}
+                      </span>
                       <span
-                        className="min-w-0 max-w-full font-medium [overflow-wrap:anywhere]"
+                        className="min-w-0 max-w-full font-semibold [overflow-wrap:anywhere]"
                         data-testid="inquiry-peer-label"
                       >
                         {room.peerLabel}
                       </span>
-                      <span className="text-xs">{inquiryInboxLabels[room.inboxStatus]}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {inquiryInboxLabels[room.inboxStatus]}
+                      </span>
+                      {room.unreadCount > 0 && (
+                        <span className="ml-auto rounded-full bg-gold px-2.5 py-1 text-xs font-semibold text-gold-foreground">
+                          미읽음 메시지 {room.unreadCount}개
+                        </span>
+                      )}
                     </div>
-                    <p className="text-sm">미읽음 메시지 {room.unreadCount}개</p>
                     {room.peerRestrictedByMe === true && (
                       <p
                         data-testid="inquiry-own-restriction"
@@ -181,10 +196,13 @@ export function InquiryInboxList({
                         {inquiryPurposeLabels[room.purpose.kind]}
                       </p>
                     )}
-                    <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                    <p
+                      dir="auto"
+                      className={`line-clamp-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere] ${room.unreadCount ? "text-foreground" : "text-muted-foreground"}`}
+                    >
                       {room.lastMessagePreview || "아직 메시지 없음"}
                     </p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-right text-xs text-muted-foreground">
                       {when(room.updatedAt)}
                       {room.canSend === false && " · 전송 제한 중"}
                     </p>

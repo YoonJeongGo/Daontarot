@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ConsultRoomLink } from "@/components/consult-room";
 import { CancelBookingModal } from "@/components/cancel-booking-modal";
 import { useCancelBooking } from "@/hooks/use-cancel-booking";
 import { myBookingFields, type MyBooking, type useMyBookings } from "@/hooks/use-my-bookings";
@@ -31,9 +31,8 @@ type MyBookingsPanelProps = {
 };
 
 export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPanelProps) {
-  const { mine, loadMine, updateBooking, busyId, reportOne } = bookings;
+  const { mine, loadMine, updateBooking } = bookings;
   const myBookings = mine.status === "ready" ? mine.rows : [];
-  const [depositor, setDepositor] = useState("");
   const cancelOrigin = useRef<HTMLButtonElement | null>(null);
   const cancelRow = useRef<HTMLLIElement | null>(null);
   const unpaid = myBookings.filter(
@@ -96,13 +95,6 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
 
         {userId && (
           <>
-            <Input
-              value={depositor}
-              onChange={(e) => setDepositor(e.target.value)}
-              placeholder="입금자명 (미결제 예약 입금 보고용)"
-              className="mb-3 max-w-xs"
-              aria-label="입금자명"
-            />
             <ul className="space-y-2" data-testid="reserve-my-bookings">
               {mine.status === "loading" && (
                 <li className="text-sm text-muted-foreground">
@@ -132,7 +124,7 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
                     className="font-medium underline-offset-4 hover:underline"
                     data-testid="reserve-booking-detail-link"
                   >
-                    {b.booking_date} {normTime(b.booking_time)}
+                    {b.booking_date} {b.is_instant ? "실시간 상담" : normTime(b.booking_time)}
                   </Link>
                   <span className="text-muted-foreground">
                     {b.duration_min}분 · {b.party_size}명
@@ -143,12 +135,22 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
                   </Badge>
                   {(() => {
                     const ps = toPaymentStatus(b.payment_status);
+                    if (
+                      ps === "unpaid" &&
+                      (b.status === "pending_payment" || b.status === "cancelled")
+                    )
+                      return null;
                     return (
                       <Badge
                         variant={PAYMENT_STATUS_VARIANT[ps]}
                         data-testid="reserve-payment-status"
                       >
-                        {PAYMENT_STATUS_LABEL[ps]}
+                        {b.is_instant &&
+                        b.status === "cancelled" &&
+                        ps === "paid" &&
+                        b.refund_amount
+                          ? "환불 승인 · 송금 대기"
+                          : PAYMENT_STATUS_LABEL[ps]}
                         {ps === "refunded" && b.refund_amount
                           ? ` ${b.refund_amount.toLocaleString()}원`
                           : ""}
@@ -156,38 +158,64 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
                     );
                   })()}
                   <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
-                    {toPaymentStatus(b.payment_status) === "unpaid" && b.status !== "cancelled" && (
-                      <>
-                        <Button size="sm" asChild data-testid="reserve-pay-now">
-                          <Link to="/payments/checkout" search={{ bookingId: b.id }}>
-                            결제하기
-                          </Link>
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busyId === b.id}
-                          onClick={() => void reportOne(b.id, depositor)}
-                        >
-                          입금 보고
-                        </Button>
-                      </>
-                    )}
-
-                    {b.status !== "cancelled" && b.status !== "completed" && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busyId === b.id || cancel.cancelling}
-                        onClick={(event) => {
-                          cancelOrigin.current = event.currentTarget;
-                          cancelRow.current = event.currentTarget.closest("li");
-                          cancel.openCancelModal(b);
-                        }}
-                      >
-                        취소
+                    {b.status === "confirmed" && <ConsultRoomLink bookingId={b.id} />}
+                    {b.is_instant && b.status === "cancelled" && b.paid_at && (
+                      <Button size="sm" variant="outlineGold" asChild>
+                        <Link to="/consult-room/$bookingId" params={{ bookingId: b.id }}>
+                          입장·환불 확인
+                        </Link>
                       </Button>
                     )}
+                    {b.status === "completed" && (
+                      <Button size="sm" variant="outlineGold" asChild>
+                        <Link to="/consultation/$bookingId" params={{ bookingId: b.id }}>
+                          상담 기록
+                        </Link>
+                      </Button>
+                    )}
+                    {b.status === "pending_payment" &&
+                      !b.paid_at &&
+                      toPaymentStatus(b.payment_status) === "unpaid" && (
+                        <Button variant="gold" size="sm" asChild data-testid="reserve-pay-now">
+                          <Link to="/payments/checkout" search={{ bookingId: b.id }}>
+                            입금 안내 · 보고
+                          </Link>
+                        </Button>
+                      )}
+                    {b.tarotist_id && (
+                      <Button size="sm" variant="outline" asChild>
+                        <Link
+                          to="/messages"
+                          search={{ counselorId: b.tarotist_id, bookingId: b.id }}
+                        >
+                          이 예약 문의
+                        </Link>
+                      </Button>
+                    )}
+                    {b.is_instant && b.status === "pending_payment" && !b.paid_at && (
+                      <Button size="sm" variant="ghost" asChild>
+                        <Link to="/instant">미입금 취소</Link>
+                      </Button>
+                    )}
+                    {!b.is_instant &&
+                      b.status !== "cancelled" &&
+                      b.status !== "completed" &&
+                      Date.parse(`${b.booking_date}T${normTime(b.booking_time)}:00+09:00`) -
+                        Date.now() >=
+                        86400000 && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={cancel.cancelling}
+                          onClick={(event) => {
+                            cancelOrigin.current = event.currentTarget;
+                            cancelRow.current = event.currentTarget.closest("li");
+                            cancel.openCancelModal(b);
+                          }}
+                        >
+                          취소
+                        </Button>
+                      )}
                   </div>
                 </li>
               ))}

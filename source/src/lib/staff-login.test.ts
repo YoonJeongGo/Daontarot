@@ -4,7 +4,7 @@ const customer: StaffAccess = { admin: false, operations: false, counselor: fals
 describe("staff login verified navigation", () => {
   it.each([
     [customer, "/mypage"],
-    [{ ...customer, counselor: true }, "/counselor-profile"],
+    [{ ...customer, counselor: true }, "/counselor-dashboard"],
     [{ ...customer, operations: true }, "/ops/dashboard"],
     [{ ...customer, admin: true, operations: true }, "/admin"],
   ] as const)("selects a destination from current access only", (access, path) =>
@@ -20,6 +20,7 @@ describe("staff login verified navigation", () => {
     "/admin/support",
     "/ops/dashboard",
     "/counselor-profile",
+    "/counselor-dashboard",
     "/tarotist-availability",
   ])("rejects unsafe or unauthorized customer return %s", (path) =>
     expect(staffLoginDestination(path, customer)).toBe("/mypage"),

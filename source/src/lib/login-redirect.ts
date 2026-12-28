@@ -75,6 +75,8 @@ const LOGIN_RETURN_PATHS = new Set([
   "/counselors",
   "/search",
   "/counselor-profile",
+  "/counselor-dashboard",
+  "/instant",
   "/counselor-bookings",
   "/support",
   "/help",
@@ -128,7 +130,7 @@ export function resolveLoginRedirect(value: string | null | undefined): string |
   if (url.origin !== "https://login-return.invalid") return null;
   const bookingScreen = /^\/(booking-change|consultation)\/[a-zA-Z0-9-]+$/.test(url.pathname);
   const detailScreen =
-    /^\/(booking|counselors|counselor-events|events|trial-deals|support|messages|news|questions|videos|community\/post)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    /^\/(consult-room|booking|counselors|counselor-events|events|trial-deals|support|messages|news|questions|videos|community\/post)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       url.pathname,
     );
   if (!LOGIN_RETURN_PATHS.has(url.pathname) && !bookingScreen && !detailScreen) return null;
@@ -174,7 +176,14 @@ export function resolveLoginRedirect(value: string | null | undefined): string |
   }
   if (url.pathname === "/payments/history") return safePaymentHistoryReturn(value) ?? null;
   if (url.pathname === "/counselor-bookings") return safeCounselorBookingsReturn(value) ?? null;
-  if (url.pathname === "/tarotist-availability")
+  if (url.pathname === "/instant") {
+    const id = url.searchParams.get("counselorId");
+    return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      ? "/instant?counselorId=" + id
+      : "/instant";
+  }
+  if (url.pathname.startsWith("/consult-room/")) return url.pathname;
+  if (url.pathname === "/tarotist-availability" || url.pathname === "/counselor-dashboard")
     return (
       url.pathname + defaultStringifySearch(availabilitySearch(defaultParseSearch(url.search)))
     );

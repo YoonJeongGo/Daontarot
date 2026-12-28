@@ -6,6 +6,8 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "./ui/sheet";
 
 const mainLinks = {
   counselors: { to: "/counselors", label: "상담사 찾기" },
+  instant: { to: "/instant", label: "실시간 상담" },
+  consult: { to: "/consult", label: "예약 상담" },
   messages: { to: "/messages", label: "문의 채팅" },
   community: { to: "/community", label: "커뮤니티" },
   questions: { to: "/questions", label: "고민 Q&A" },
@@ -35,7 +37,8 @@ const sections = [
     title: "상담과 예약",
     links: [
       mainLinks.counselors,
-      { to: "/consult", label: "타로 예약" },
+      mainLinks.instant,
+      mainLinks.consult,
       mainLinks.messages,
       { to: "/audio-notes", label: "음성 노트" },
       { to: "/reviews", label: "후기" },

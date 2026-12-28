@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Sparkles, Calendar, Heart, Briefcase, ArrowRight, Moon, Sun } from "lucide-react";
+import { Radio, Sparkles, Calendar, Heart, Briefcase, ArrowRight, Moon, Sun } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
@@ -20,12 +20,12 @@ export const Route = createFileRoute("/")({
       { title: "다온신타로 — 신비로운 타로 상담" },
       {
         name: "description",
-        content: "AI 즉시 타로와 전문 타로 선생님 1:1 예약. 운명의 카드를 만나보세요.",
+        content: "AI 타로와 전문 타로 선생님의 실시간·예약 상담을 만나보세요.",
       },
       { property: "og:title", content: "다온신타로 — 신비로운 타로 상담" },
       {
         property: "og:description",
-        content: "AI 즉시 타로와 전문 타로 선생님 1:1 예약 서비스",
+        content: "AI 타로와 전문 타로 선생님의 1:1 실시간·예약 상담 서비스",
       },
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://daon-tarot-guide.lovable.app/" },
@@ -61,20 +61,21 @@ const services = [
 
 const bookingSteps = [
   {
-    name: "상담사 선택",
-    title: "예약 화면에서 상담사 소개와 상담 가능한 시간을 확인하세요.",
-    specialty: "상담 내용 확인",
+    name: "선생님 찾기",
+    title: "궁금한 점은 선생님 소개에서 미리 문의할 수 있어요.",
+    specialty: "1:1 문의",
   },
   {
-    name: "날짜와 시간 선택",
-    title: "원하는 예약 날짜와 시작 시간을 선택하고 상담 금액을 확인하세요.",
-    specialty: "예약 조건 확인",
-  },
-  {
-    name: "입금 후 보고",
+    name: "상담 신청하기",
     title:
-      "계좌 안내에 따라 입금 후 보고하면 예약이 자동 확정됩니다. 은행 수취 검증과는 별개입니다.",
-    specialty: "마이페이지에서 조회",
+      "지금 만나려면 실시간 상담을 신청하세요. 원하는 날이 있다면 예약 상담에서 시간을 고르세요.",
+    specialty: "실시간 · 예약",
+  },
+  {
+    name: "상담방 입장하기",
+    title:
+      "입금 후 보고를 마치면 마이페이지에 상담방이 열려요. 예약 상담은 정해진 시간에 입장해 주세요.",
+    specialty: "내 예약",
   },
 ];
 
@@ -127,23 +128,39 @@ export function HomePage() {
                   </div>
                 </form>
 
-                <div className="flex flex-col sm:flex-row gap-3 justify-center md:justify-start">
-                  <Button variant="hero" size="xl" asChild>
-                    <Link to="/tarot">
-                      <Sparkles className="h-5 w-5" />
-                      AI 타로 시작하기
+                <div className="mx-auto grid max-w-md grid-cols-2 gap-3 md:mx-0">
+                  <Button
+                    variant="hero"
+                    className="min-w-0 gap-1.5 px-2 text-sm sm:text-base"
+                    size="xl"
+                    asChild
+                  >
+                    <Link to="/instant">
+                      <Radio />
+                      실시간 상담
                     </Link>
                   </Button>
-                  <Button variant="outlineGold" size="xl" asChild>
+                  <Button
+                    variant="outlineGold"
+                    className="min-w-0 gap-1.5 px-2 text-sm sm:text-base"
+                    size="xl"
+                    asChild
+                  >
                     <Link to="/consult">
-                      <Calendar className="h-5 w-5" />
-                      타로 예약
+                      <Calendar />
+                      예약 상담
                     </Link>
                   </Button>
                 </div>
                 <Link
+                  to="/tarot"
+                  className="mr-5 mt-4 inline-flex min-h-11 items-center gap-2 text-sm text-gold"
+                >
+                  <Sparkles className="size-4" /> AI 타로 시작하기
+                </Link>
+                <Link
                   to="/play"
-                  className="mt-4 inline-flex min-h-11 items-center gap-2 text-gold underline underline-offset-4"
+                  className="mt-4 inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground"
                 >
                   다온 놀이터 <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
@@ -283,9 +300,9 @@ export function HomePage() {
         <section className="container mx-auto px-4 py-20">
           <div className="flex items-end justify-between mb-10 flex-wrap gap-4">
             <div>
-              <p className="text-xs tracking-[0.3em] text-gold mb-3">HOW TO BOOK</p>
+              <p className="text-xs tracking-[0.3em] text-gold mb-3">HOW IT WORKS</p>
               <h2 className="font-display text-4xl md:text-5xl font-semibold">
-                상담 예약 이용 방법
+                선생님과 상담하는 방법
               </h2>
             </div>
             <Button variant="link" asChild>
@@ -296,7 +313,7 @@ export function HomePage() {
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {bookingSteps.map((t) => (
+            {bookingSteps.map((t, i) => (
               <div
                 key={t.name}
                 className="group relative overflow-hidden rounded-2xl border border-gold/15 bg-card/40 backdrop-blur-sm hover:border-gold/40 transition-all"
@@ -305,7 +322,7 @@ export function HomePage() {
                   <div className="absolute inset-0 starfield opacity-70" />
                   <div className="absolute inset-0 flex items-center justify-center">
                     <div className="w-20 h-20 rounded-full bg-gold-gradient flex items-center justify-center font-display text-3xl font-semibold text-gold-foreground shadow-glow">
-                      {t.name[0]}
+                      {i + 1}
                     </div>
                   </div>
                 </div>

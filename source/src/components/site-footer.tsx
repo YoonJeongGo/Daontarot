@@ -47,6 +47,11 @@ export function SiteFooter() {
                 </Link>
               </li>
               <li>
+                <Link to="/counselor-dashboard" className="hover:text-gold">
+                  선생님 상담실
+                </Link>
+              </li>
+              <li>
                 <Link to="/counselor-bookings" className="hover:text-gold">
                   상담사 예약 관리
                 </Link>
@@ -100,7 +105,7 @@ export function SiteFooter() {
               </li>
               <li>
                 <Link to="/consult" className="hover:text-gold transition-colors">
-                  타로 예약
+                  예약 상담
                 </Link>
               </li>
               <li>

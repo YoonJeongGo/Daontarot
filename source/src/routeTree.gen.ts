@@ -22,6 +22,7 @@ import { Route as ConsultRouteImport } from './routes/consult'
 import { Route as CounselorAlertsRouteImport } from './routes/counselor-alerts'
 import { Route as CounselorApplyRouteImport } from './routes/counselor-apply'
 import { Route as CounselorBookingsRouteImport } from './routes/counselor-bookings'
+import { Route as CounselorDashboardRouteImport } from './routes/counselor-dashboard'
 import { Route as CounselorGuideRouteImport } from './routes/counselor-guide'
 import { Route as CounselorNewsRouteImport } from './routes/counselor-news'
 import { Route as CounselorProfileRouteImport } from './routes/counselor-profile'
@@ -32,6 +33,7 @@ import { Route as EventsRouteImport } from './routes/events'
 import { Route as FortuneRouteImport } from './routes/fortune'
 import { Route as GiftsRouteImport } from './routes/gifts'
 import { Route as HelpRouteImport } from './routes/help'
+import { Route as InstantRouteImport } from './routes/instant'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as MessagesRouteImport } from './routes/messages'
@@ -73,6 +75,7 @@ import { Route as AdminAccountRequestsRouteImport } from './routes/admin_.accoun
 import { Route as AdminBenefitGiftsRouteImport } from './routes/admin_.benefit-gifts'
 import { Route as AdminBenefitsRouteImport } from './routes/admin_.benefits'
 import { Route as AdminCommunityRouteImport } from './routes/admin_.community'
+import { Route as AdminConsultReviewRouteImport } from './routes/admin_.consult-review'
 import { Route as AdminContentRouteImport } from './routes/admin_.content'
 import { Route as AdminCounselorCouponsRouteImport } from './routes/admin_.counselor-coupons'
 import { Route as AdminEventInvitesRouteImport } from './routes/admin_.event-invites'
@@ -93,6 +96,7 @@ import { Route as BookingChangeBookingIdRouteImport } from './routes/booking-cha
 import { Route as BookingBookingIdRouteImport } from './routes/booking.$bookingId'
 import { Route as CommunityIndexRouteImport } from './routes/community.index'
 import { Route as CommunityWriteRouteImport } from './routes/community.write'
+import { Route as ConsultRoomBookingIdRouteImport } from './routes/consult-room.$bookingId'
 import { Route as ConsultationBookingIdRouteImport } from './routes/consultation.$bookingId'
 import { Route as CounselorEventsEventIdRouteImport } from './routes/counselor-events.$eventId'
 import { Route as CounselorsTarotistIdRouteImport } from './routes/counselors.$tarotistId'
@@ -128,6 +132,7 @@ import { Route as ApiInternalPaymentsSandboxReconcileRouteImport } from './route
 import { Route as ApiPublicAnalyticsBookingCancelRouteImport } from './routes/api/public/analytics.booking-cancel'
 import { Route as ApiPublicAuthNaverBoundaryRouteImport } from './routes/api.public.auth.naver-boundary'
 import { Route as ApiPublicAuthRecoveryRouteImport } from './routes/api.public.auth.recovery'
+import { Route as ApiPublicConsultIceRouteImport } from './routes/api.public.consult.ice'
 import { Route as ApiPublicPaymentsTossTestRouteImport } from './routes/api/public/payments.toss-test'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments.webhook'
 import { Route as ApiPublicAuthKakaoCallbackRouteImport } from './routes/api/public/auth.kakao.callback'
@@ -199,6 +204,11 @@ const CounselorBookingsRoute = CounselorBookingsRouteImport.update({
   path: '/counselor-bookings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CounselorDashboardRoute = CounselorDashboardRouteImport.update({
+  id: '/counselor-dashboard',
+  path: '/counselor-dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CounselorGuideRoute = CounselorGuideRouteImport.update({
   id: '/counselor-guide',
   path: '/counselor-guide',
@@ -247,6 +257,11 @@ const GiftsRoute = GiftsRouteImport.update({
 const HelpRoute = HelpRouteImport.update({
   id: '/help',
   path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InstantRoute = InstantRouteImport.update({
+  id: '/instant',
+  path: '/instant',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -459,6 +474,11 @@ const AdminCommunityRoute = AdminCommunityRouteImport.update({
   path: '/admin/community',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminConsultReviewRoute = AdminConsultReviewRouteImport.update({
+  id: '/admin_/consult-review',
+  path: '/admin/consult-review',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminContentRoute = AdminContentRouteImport.update({
   id: '/admin_/content',
   path: '/admin/content',
@@ -558,6 +578,11 @@ const CommunityWriteRoute = CommunityWriteRouteImport.update({
   id: '/write',
   path: '/write',
   getParentRoute: () => CommunityRoute,
+} as any)
+const ConsultRoomBookingIdRoute = ConsultRoomBookingIdRouteImport.update({
+  id: '/consult-room/$bookingId',
+  path: '/consult-room/$bookingId',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ConsultationBookingIdRoute = ConsultationBookingIdRouteImport.update({
   id: '/consultation/$bookingId',
@@ -738,6 +763,11 @@ const ApiPublicAuthRecoveryRoute = ApiPublicAuthRecoveryRouteImport.update({
   path: '/api/public/auth/recovery',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicConsultIceRoute = ApiPublicConsultIceRouteImport.update({
+  id: '/api/public/consult/ice',
+  path: '/api/public/consult/ice',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicPaymentsTossTestRoute =
   ApiPublicPaymentsTossTestRouteImport.update({
     id: '/api/public/payments/toss-test',
@@ -782,6 +812,7 @@ export interface FileRoutesByFullPath {
   '/counselor-alerts': typeof CounselorAlertsRoute
   '/counselor-apply': typeof CounselorApplyRoute
   '/counselor-bookings': typeof CounselorBookingsRoute
+  '/counselor-dashboard': typeof CounselorDashboardRoute
   '/counselor-guide': typeof CounselorGuideRoute
   '/counselor-news': typeof CounselorNewsRoute
   '/counselor-profile': typeof CounselorProfileRoute
@@ -792,6 +823,7 @@ export interface FileRoutesByFullPath {
   '/fortune': typeof FortuneRoute
   '/gifts': typeof GiftsRoute
   '/help': typeof HelpRoute
+  '/instant': typeof InstantRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
   '/messages': typeof MessagesRouteWithChildren
@@ -833,6 +865,7 @@ export interface FileRoutesByFullPath {
   '/admin/benefit-gifts': typeof AdminBenefitGiftsRoute
   '/admin/benefits': typeof AdminBenefitsRoute
   '/admin/community': typeof AdminCommunityRoute
+  '/admin/consult-review': typeof AdminConsultReviewRoute
   '/admin/content': typeof AdminContentRoute
   '/admin/counselor-coupons': typeof AdminCounselorCouponsRoute
   '/admin/event-invites': typeof AdminEventInvitesRoute
@@ -852,6 +885,7 @@ export interface FileRoutesByFullPath {
   '/booking-change/$bookingId': typeof BookingChangeBookingIdRoute
   '/booking/$bookingId': typeof BookingBookingIdRoute
   '/community/write': typeof CommunityWriteRoute
+  '/consult-room/$bookingId': typeof ConsultRoomBookingIdRoute
   '/consultation/$bookingId': typeof ConsultationBookingIdRoute
   '/counselor-events/$eventId': typeof CounselorEventsEventIdRoute
   '/counselors/$tarotistId': typeof CounselorsTarotistIdRoute
@@ -888,6 +922,7 @@ export interface FileRoutesByFullPath {
   '/api/public/analytics/booking-cancel': typeof ApiPublicAnalyticsBookingCancelRoute
   '/api/public/auth/naver-boundary': typeof ApiPublicAuthNaverBoundaryRoute
   '/api/public/auth/recovery': typeof ApiPublicAuthRecoveryRouteWithChildren
+  '/api/public/consult/ice': typeof ApiPublicConsultIceRoute
   '/api/public/payments/toss-test': typeof ApiPublicPaymentsTossTestRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/auth/kakao/callback': typeof ApiPublicAuthKakaoCallbackRoute
@@ -907,6 +942,7 @@ export interface FileRoutesByTo {
   '/counselor-alerts': typeof CounselorAlertsRoute
   '/counselor-apply': typeof CounselorApplyRoute
   '/counselor-bookings': typeof CounselorBookingsRoute
+  '/counselor-dashboard': typeof CounselorDashboardRoute
   '/counselor-guide': typeof CounselorGuideRoute
   '/counselor-news': typeof CounselorNewsRoute
   '/counselor-profile': typeof CounselorProfileRoute
@@ -916,6 +952,7 @@ export interface FileRoutesByTo {
   '/fortune': typeof FortuneRoute
   '/gifts': typeof GiftsRoute
   '/help': typeof HelpRoute
+  '/instant': typeof InstantRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
   '/messages': typeof MessagesRouteWithChildren
@@ -952,6 +989,7 @@ export interface FileRoutesByTo {
   '/admin/benefit-gifts': typeof AdminBenefitGiftsRoute
   '/admin/benefits': typeof AdminBenefitsRoute
   '/admin/community': typeof AdminCommunityRoute
+  '/admin/consult-review': typeof AdminConsultReviewRoute
   '/admin/content': typeof AdminContentRoute
   '/admin/counselor-coupons': typeof AdminCounselorCouponsRoute
   '/admin/event-invites': typeof AdminEventInvitesRoute
@@ -971,6 +1009,7 @@ export interface FileRoutesByTo {
   '/booking-change/$bookingId': typeof BookingChangeBookingIdRoute
   '/booking/$bookingId': typeof BookingBookingIdRoute
   '/community/write': typeof CommunityWriteRoute
+  '/consult-room/$bookingId': typeof ConsultRoomBookingIdRoute
   '/consultation/$bookingId': typeof ConsultationBookingIdRoute
   '/counselor-events/$eventId': typeof CounselorEventsEventIdRoute
   '/counselors/$tarotistId': typeof CounselorsTarotistIdRoute
@@ -1007,6 +1046,7 @@ export interface FileRoutesByTo {
   '/api/public/analytics/booking-cancel': typeof ApiPublicAnalyticsBookingCancelRoute
   '/api/public/auth/naver-boundary': typeof ApiPublicAuthNaverBoundaryRoute
   '/api/public/auth/recovery': typeof ApiPublicAuthRecoveryRouteWithChildren
+  '/api/public/consult/ice': typeof ApiPublicConsultIceRoute
   '/api/public/payments/toss-test': typeof ApiPublicPaymentsTossTestRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/auth/kakao/callback': typeof ApiPublicAuthKakaoCallbackRoute
@@ -1028,6 +1068,7 @@ export interface FileRoutesById {
   '/counselor-alerts': typeof CounselorAlertsRoute
   '/counselor-apply': typeof CounselorApplyRoute
   '/counselor-bookings': typeof CounselorBookingsRoute
+  '/counselor-dashboard': typeof CounselorDashboardRoute
   '/counselor-guide': typeof CounselorGuideRoute
   '/counselor-news': typeof CounselorNewsRoute
   '/counselor-profile': typeof CounselorProfileRoute
@@ -1038,6 +1079,7 @@ export interface FileRoutesById {
   '/fortune': typeof FortuneRoute
   '/gifts': typeof GiftsRoute
   '/help': typeof HelpRoute
+  '/instant': typeof InstantRoute
   '/login': typeof LoginRoute
   '/mcp': typeof McpRoute
   '/messages': typeof MessagesRouteWithChildren
@@ -1079,6 +1121,7 @@ export interface FileRoutesById {
   '/admin_/benefit-gifts': typeof AdminBenefitGiftsRoute
   '/admin_/benefits': typeof AdminBenefitsRoute
   '/admin_/community': typeof AdminCommunityRoute
+  '/admin_/consult-review': typeof AdminConsultReviewRoute
   '/admin_/content': typeof AdminContentRoute
   '/admin_/counselor-coupons': typeof AdminCounselorCouponsRoute
   '/admin_/event-invites': typeof AdminEventInvitesRoute
@@ -1098,6 +1141,7 @@ export interface FileRoutesById {
   '/booking-change/$bookingId': typeof BookingChangeBookingIdRoute
   '/booking/$bookingId': typeof BookingBookingIdRoute
   '/community/write': typeof CommunityWriteRoute
+  '/consult-room/$bookingId': typeof ConsultRoomBookingIdRoute
   '/consultation/$bookingId': typeof ConsultationBookingIdRoute
   '/counselor-events/$eventId': typeof CounselorEventsEventIdRoute
   '/counselors/$tarotistId': typeof CounselorsTarotistIdRoute
@@ -1134,6 +1178,7 @@ export interface FileRoutesById {
   '/api/public/analytics/booking-cancel': typeof ApiPublicAnalyticsBookingCancelRoute
   '/api/public/auth/naver-boundary': typeof ApiPublicAuthNaverBoundaryRoute
   '/api/public/auth/recovery': typeof ApiPublicAuthRecoveryRouteWithChildren
+  '/api/public/consult/ice': typeof ApiPublicConsultIceRoute
   '/api/public/payments/toss-test': typeof ApiPublicPaymentsTossTestRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/public/auth/kakao/callback': typeof ApiPublicAuthKakaoCallbackRoute
@@ -1156,6 +1201,7 @@ export interface FileRouteTypes {
     | '/counselor-alerts'
     | '/counselor-apply'
     | '/counselor-bookings'
+    | '/counselor-dashboard'
     | '/counselor-guide'
     | '/counselor-news'
     | '/counselor-profile'
@@ -1166,6 +1212,7 @@ export interface FileRouteTypes {
     | '/fortune'
     | '/gifts'
     | '/help'
+    | '/instant'
     | '/login'
     | '/mcp'
     | '/messages'
@@ -1207,6 +1254,7 @@ export interface FileRouteTypes {
     | '/admin/benefit-gifts'
     | '/admin/benefits'
     | '/admin/community'
+    | '/admin/consult-review'
     | '/admin/content'
     | '/admin/counselor-coupons'
     | '/admin/event-invites'
@@ -1226,6 +1274,7 @@ export interface FileRouteTypes {
     | '/booking-change/$bookingId'
     | '/booking/$bookingId'
     | '/community/write'
+    | '/consult-room/$bookingId'
     | '/consultation/$bookingId'
     | '/counselor-events/$eventId'
     | '/counselors/$tarotistId'
@@ -1262,6 +1311,7 @@ export interface FileRouteTypes {
     | '/api/public/analytics/booking-cancel'
     | '/api/public/auth/naver-boundary'
     | '/api/public/auth/recovery'
+    | '/api/public/consult/ice'
     | '/api/public/payments/toss-test'
     | '/api/public/payments/webhook'
     | '/api/public/auth/kakao/callback'
@@ -1281,6 +1331,7 @@ export interface FileRouteTypes {
     | '/counselor-alerts'
     | '/counselor-apply'
     | '/counselor-bookings'
+    | '/counselor-dashboard'
     | '/counselor-guide'
     | '/counselor-news'
     | '/counselor-profile'
@@ -1290,6 +1341,7 @@ export interface FileRouteTypes {
     | '/fortune'
     | '/gifts'
     | '/help'
+    | '/instant'
     | '/login'
     | '/mcp'
     | '/messages'
@@ -1326,6 +1378,7 @@ export interface FileRouteTypes {
     | '/admin/benefit-gifts'
     | '/admin/benefits'
     | '/admin/community'
+    | '/admin/consult-review'
     | '/admin/content'
     | '/admin/counselor-coupons'
     | '/admin/event-invites'
@@ -1345,6 +1398,7 @@ export interface FileRouteTypes {
     | '/booking-change/$bookingId'
     | '/booking/$bookingId'
     | '/community/write'
+    | '/consult-room/$bookingId'
     | '/consultation/$bookingId'
     | '/counselor-events/$eventId'
     | '/counselors/$tarotistId'
@@ -1381,6 +1435,7 @@ export interface FileRouteTypes {
     | '/api/public/analytics/booking-cancel'
     | '/api/public/auth/naver-boundary'
     | '/api/public/auth/recovery'
+    | '/api/public/consult/ice'
     | '/api/public/payments/toss-test'
     | '/api/public/payments/webhook'
     | '/api/public/auth/kakao/callback'
@@ -1401,6 +1456,7 @@ export interface FileRouteTypes {
     | '/counselor-alerts'
     | '/counselor-apply'
     | '/counselor-bookings'
+    | '/counselor-dashboard'
     | '/counselor-guide'
     | '/counselor-news'
     | '/counselor-profile'
@@ -1411,6 +1467,7 @@ export interface FileRouteTypes {
     | '/fortune'
     | '/gifts'
     | '/help'
+    | '/instant'
     | '/login'
     | '/mcp'
     | '/messages'
@@ -1452,6 +1509,7 @@ export interface FileRouteTypes {
     | '/admin_/benefit-gifts'
     | '/admin_/benefits'
     | '/admin_/community'
+    | '/admin_/consult-review'
     | '/admin_/content'
     | '/admin_/counselor-coupons'
     | '/admin_/event-invites'
@@ -1471,6 +1529,7 @@ export interface FileRouteTypes {
     | '/booking-change/$bookingId'
     | '/booking/$bookingId'
     | '/community/write'
+    | '/consult-room/$bookingId'
     | '/consultation/$bookingId'
     | '/counselor-events/$eventId'
     | '/counselors/$tarotistId'
@@ -1507,6 +1566,7 @@ export interface FileRouteTypes {
     | '/api/public/analytics/booking-cancel'
     | '/api/public/auth/naver-boundary'
     | '/api/public/auth/recovery'
+    | '/api/public/consult/ice'
     | '/api/public/payments/toss-test'
     | '/api/public/payments/webhook'
     | '/api/public/auth/kakao/callback'
@@ -1528,6 +1588,7 @@ export interface RootRouteChildren {
   CounselorAlertsRoute: typeof CounselorAlertsRoute
   CounselorApplyRoute: typeof CounselorApplyRoute
   CounselorBookingsRoute: typeof CounselorBookingsRoute
+  CounselorDashboardRoute: typeof CounselorDashboardRoute
   CounselorGuideRoute: typeof CounselorGuideRoute
   CounselorNewsRoute: typeof CounselorNewsRoute
   CounselorProfileRoute: typeof CounselorProfileRoute
@@ -1538,6 +1599,7 @@ export interface RootRouteChildren {
   FortuneRoute: typeof FortuneRoute
   GiftsRoute: typeof GiftsRoute
   HelpRoute: typeof HelpRoute
+  InstantRoute: typeof InstantRoute
   LoginRoute: typeof LoginRoute
   McpRoute: typeof McpRoute
   MessagesRoute: typeof MessagesRouteWithChildren
@@ -1571,6 +1633,7 @@ export interface RootRouteChildren {
   AdminBenefitGiftsRoute: typeof AdminBenefitGiftsRoute
   AdminBenefitsRoute: typeof AdminBenefitsRoute
   AdminCommunityRoute: typeof AdminCommunityRoute
+  AdminConsultReviewRoute: typeof AdminConsultReviewRoute
   AdminContentRoute: typeof AdminContentRoute
   AdminCounselorCouponsRoute: typeof AdminCounselorCouponsRoute
   AdminEventInvitesRoute: typeof AdminEventInvitesRoute
@@ -1589,6 +1652,7 @@ export interface RootRouteChildren {
   AdminVideosRoute: typeof AdminVideosRoute
   BookingChangeBookingIdRoute: typeof BookingChangeBookingIdRoute
   BookingBookingIdRoute: typeof BookingBookingIdRoute
+  ConsultRoomBookingIdRoute: typeof ConsultRoomBookingIdRoute
   ConsultationBookingIdRoute: typeof ConsultationBookingIdRoute
   CounselorEventsEventIdRoute: typeof CounselorEventsEventIdRoute
   DevPeriodComparisonRoute: typeof DevPeriodComparisonRoute
@@ -1605,6 +1669,7 @@ export interface RootRouteChildren {
   ApiPublicAnalyticsBookingCancelRoute: typeof ApiPublicAnalyticsBookingCancelRoute
   ApiPublicAuthNaverBoundaryRoute: typeof ApiPublicAuthNaverBoundaryRoute
   ApiPublicAuthRecoveryRoute: typeof ApiPublicAuthRecoveryRouteWithChildren
+  ApiPublicConsultIceRoute: typeof ApiPublicConsultIceRoute
   ApiPublicPaymentsTossTestRoute: typeof ApiPublicPaymentsTossTestRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiPublicAuthKakaoCallbackRoute: typeof ApiPublicAuthKakaoCallbackRoute
@@ -1704,6 +1769,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CounselorBookingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/counselor-dashboard': {
+      id: '/counselor-dashboard'
+      path: '/counselor-dashboard'
+      fullPath: '/counselor-dashboard'
+      preLoaderRoute: typeof CounselorDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/counselor-guide': {
       id: '/counselor-guide'
       path: '/counselor-guide'
@@ -1772,6 +1844,13 @@ declare module '@tanstack/react-router' {
       path: '/help'
       fullPath: '/help'
       preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/instant': {
+      id: '/instant'
+      path: '/instant'
+      fullPath: '/instant'
+      preLoaderRoute: typeof InstantRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -2061,6 +2140,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCommunityRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin_/consult-review': {
+      id: '/admin_/consult-review'
+      path: '/admin/consult-review'
+      fullPath: '/admin/consult-review'
+      preLoaderRoute: typeof AdminConsultReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin_/content': {
       id: '/admin_/content'
       path: '/admin/content'
@@ -2200,6 +2286,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/community/write'
       preLoaderRoute: typeof CommunityWriteRouteImport
       parentRoute: typeof CommunityRoute
+    }
+    '/consult-room/$bookingId': {
+      id: '/consult-room/$bookingId'
+      path: '/consult-room/$bookingId'
+      fullPath: '/consult-room/$bookingId'
+      preLoaderRoute: typeof ConsultRoomBookingIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/consultation/$bookingId': {
       id: '/consultation/$bookingId'
@@ -2446,6 +2539,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicAuthRecoveryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/consult/ice': {
+      id: '/api/public/consult/ice'
+      path: '/api/public/consult/ice'
+      fullPath: '/api/public/consult/ice'
+      preLoaderRoute: typeof ApiPublicConsultIceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/payments/toss-test': {
       id: '/api/public/payments/toss-test'
       path: '/api/public/payments/toss-test'
@@ -2670,6 +2770,7 @@ const rootRouteChildren: RootRouteChildren = {
   CounselorAlertsRoute: CounselorAlertsRoute,
   CounselorApplyRoute: CounselorApplyRoute,
   CounselorBookingsRoute: CounselorBookingsRoute,
+  CounselorDashboardRoute: CounselorDashboardRoute,
   CounselorGuideRoute: CounselorGuideRoute,
   CounselorNewsRoute: CounselorNewsRoute,
   CounselorProfileRoute: CounselorProfileRoute,
@@ -2680,6 +2781,7 @@ const rootRouteChildren: RootRouteChildren = {
   FortuneRoute: FortuneRoute,
   GiftsRoute: GiftsRoute,
   HelpRoute: HelpRoute,
+  InstantRoute: InstantRoute,
   LoginRoute: LoginRoute,
   McpRoute: McpRoute,
   MessagesRoute: MessagesRouteWithChildren,
@@ -2714,6 +2816,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminBenefitGiftsRoute: AdminBenefitGiftsRoute,
   AdminBenefitsRoute: AdminBenefitsRoute,
   AdminCommunityRoute: AdminCommunityRoute,
+  AdminConsultReviewRoute: AdminConsultReviewRoute,
   AdminContentRoute: AdminContentRoute,
   AdminCounselorCouponsRoute: AdminCounselorCouponsRoute,
   AdminEventInvitesRoute: AdminEventInvitesRoute,
@@ -2732,6 +2835,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminVideosRoute: AdminVideosRoute,
   BookingChangeBookingIdRoute: BookingChangeBookingIdRoute,
   BookingBookingIdRoute: BookingBookingIdRoute,
+  ConsultRoomBookingIdRoute: ConsultRoomBookingIdRoute,
   ConsultationBookingIdRoute: ConsultationBookingIdRoute,
   CounselorEventsEventIdRoute: CounselorEventsEventIdRoute,
   DevPeriodComparisonRoute: DevPeriodComparisonRoute,
@@ -2749,6 +2853,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicAnalyticsBookingCancelRoute: ApiPublicAnalyticsBookingCancelRoute,
   ApiPublicAuthNaverBoundaryRoute: ApiPublicAuthNaverBoundaryRoute,
   ApiPublicAuthRecoveryRoute: ApiPublicAuthRecoveryRouteWithChildren,
+  ApiPublicConsultIceRoute: ApiPublicConsultIceRoute,
   ApiPublicPaymentsTossTestRoute: ApiPublicPaymentsTossTestRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiPublicAuthKakaoCallbackRoute: ApiPublicAuthKakaoCallbackRoute,

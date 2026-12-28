@@ -1,3 +1,4 @@
+import { ConsultRoomLink } from "@/components/consult-room";
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
@@ -32,6 +33,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 type BookingDetail = {
+  is_instant?: boolean;
   id: string;
   user_id: string;
   booking_date: string;
@@ -143,7 +145,7 @@ function BookingDetailForAccount() {
       const { data: rawData, error: err } = await supabase
         .from("bookings")
         .select(
-          "id, user_id, booking_date, booking_time, duration_min, party_size, price, status, memo, paid_at, depositor_name, payment_method, payment_status, payment_environment, confirmation_basis, payment_method_detail, payment_receipt_url, refund_amount, refunded_at, payment_due_at, created_at, tarotist_id, contact_phone",
+          "id, is_instant, user_id, booking_date, booking_time, duration_min, party_size, price, status, memo, paid_at, depositor_name, payment_method, payment_status, payment_environment, confirmation_basis, payment_method_detail, payment_receipt_url, refund_amount, refunded_at, payment_due_at, created_at, tarotist_id, contact_phone",
         )
         .eq("id", bookingId)
         .maybeSingle();
@@ -259,7 +261,8 @@ function BookingDetailForAccount() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                  {booking.booking_date} {booking.booking_time.slice(0, 5)}
+                  {booking.booking_date}{" "}
+                  {booking.is_instant ? "실시간 상담" : booking.booking_time.slice(0, 5)}
                   <Badge variant={booking.status === "cancelled" ? "outline" : "secondary"}>
                     {STATUS_LABEL[booking.status] ?? booking.status}
                   </Badge>
@@ -271,10 +274,32 @@ function BookingDetailForAccount() {
               </CardHeader>
               <CardContent className="pt-0">
                 <Row label="상담 선생님">{tarotistName ?? "-"}</Row>
+                {booking.is_instant &&
+                  booking.status === "pending_payment" &&
+                  user.id === booking.user_id && (
+                    <Button variant="gold" asChild>
+                      <Link to="/instant">실시간 입금 안내 · 취소</Link>
+                    </Button>
+                  )}
+                <Row label="상담 방식">{booking.is_instant ? "실시간 상담" : "예약 상담"}</Row>
                 <Row label="상담 시간">{booking.duration_min}분</Row>
                 <Row label="인원">{booking.party_size}명</Row>
                 <Row label="예약 금액">{booking.price.toLocaleString()}원</Row>
                 {booking.memo && <Row label="요청 사항">{booking.memo}</Row>}
+                {(booking.status === "confirmed" || booking.status === "completed") &&
+                  booking.payment_environment === "live" && (
+                    <div className="flex flex-wrap gap-2">
+                      <ConsultRoomLink
+                        bookingId={booking.id}
+                        archived={booking.status === "completed"}
+                      />
+                      <Button variant="outline" asChild>
+                        <Link to="/consultation/$bookingId" params={{ bookingId: booking.id }}>
+                          상담 기록
+                        </Link>
+                      </Button>
+                    </div>
+                  )}
                 {booking.status === "completed" &&
                   booking.user_id === userId &&
                   booking.tarotist_id && (

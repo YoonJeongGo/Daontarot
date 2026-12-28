@@ -1,3 +1,4 @@
+import { ReviewShortcut } from "@/components/consult-review-shortcut";
 import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AuthConnectionRetry } from "@/components/support-ui";
@@ -23,8 +24,6 @@ import { WebhookFailuresCard } from "@/components/webhook-failures-card";
 import { PaymentSandboxPanel } from "@/components/payment-sandbox-panel";
 import { BookingPolicyActions } from "@/components/booking-policy-actions";
 import { ReviewModerationPanel } from "@/components/tarotist-reviews";
-import { TarotistCustomerBlocks } from "@/components/tarotist-customer-blocks";
-import { TarotistDateSchedule } from "@/components/tarotist-date-schedule";
 import { OpsBookingAlerts } from "@/components/ops-booking-alerts";
 import { SiteFooter } from "@/components/site-footer";
 import { useAppSettingsAuditToast } from "@/hooks/use-app-settings-audit-toast";
@@ -162,8 +161,6 @@ export function AdminPage() {
 function AdminAccountPage() {
   const [showPaymentSandbox, setShowPaymentSandbox] = useState(false);
   const [showPolicyActions, setShowPolicyActions] = useState(false);
-  const [blockReviewId, setBlockReviewId] = useState("");
-  const [selectedBlockReview, setSelectedBlockReview] = useState("");
   const { user, loading: authLoading, error: authError } = useAuth();
   const userId = user?.id;
   const active = useRef(true);
@@ -777,6 +774,7 @@ function AdminAccountPage() {
         <div className="flex flex-wrap items-center gap-3 mb-8">
           <ShieldCheck className="h-7 w-7 text-gold" />
           <h1 className="font-display text-3xl font-semibold">관리자</h1>
+          {userId && <ReviewShortcut actor={userId} />}
           <Button variant="outline" size="sm" asChild>
             <Link to="/admin/content">놀이터 관리</Link>
           </Button>
@@ -860,40 +858,15 @@ function AdminAccountPage() {
         </div>
         <div className="my-5 space-y-3">
           <Button variant="outline" onClick={() => setShowPolicyActions((v) => !v)}>
-            차액·예외 취소·차단 검토 {showPolicyActions ? "닫기" : "열기"}
+            차액·예외 취소·후기 검토 {showPolicyActions ? "닫기" : "열기"}
           </Button>
           {showPolicyActions && (
             <>
               <BookingPolicyActions admin />
               <ReviewModerationPanel />
-              <div className="space-y-2">
-                <Label htmlFor="admin-block-review">일정·차단 관계를 검토할 상담사 ID</Label>
-                <Input
-                  id="admin-block-review"
-                  value={blockReviewId}
-                  onChange={(e) => setBlockReviewId(e.target.value)}
-                />
-                <Button
-                  variant="outline"
-                  onClick={() => setSelectedBlockReview(blockReviewId)}
-                  disabled={!/^[0-9a-f-]{36}$/.test(blockReviewId)}
-                >
-                  상담사 일정·차단 목록 검토
-                </Button>
-                {selectedBlockReview && (
-                  <>
-                    <TarotistDateSchedule
-                      key={`dates-${selectedBlockReview}`}
-                      tarotistId={selectedBlockReview}
-                    />
-                    <TarotistCustomerBlocks
-                      key={selectedBlockReview}
-                      tarotistId={selectedBlockReview}
-                      adminReview
-                    />
-                  </>
-                )}
-              </div>
+              <Button variant="outline" asChild>
+                <Link to="/admin/consult-review">선생님 일정·차단 및 제재 이력 확인</Link>
+              </Button>
             </>
           )}
         </div>

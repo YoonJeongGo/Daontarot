@@ -191,7 +191,7 @@ describe("/mypage — 저장된 booking 값이 카드 UI/링크에 그대로 반
 
     // ── 현재 입금 보고 경로에도 저장된 예약 ID를 그대로 전달 ─────
     const anchors = Array.from(document.querySelectorAll<HTMLAnchorElement>("a"));
-    const cta = anchors.find((a) => a.textContent?.includes("입금 보고"));
+    const cta = anchors.find((a) => a.textContent?.includes("입금 안내 · 보고"));
     expect(cta, "입금 보고 anchor not found").toBeTruthy();
     const href = cta!.getAttribute("href") ?? "";
     expect(href).toBe(`/payments/checkout?bookingId=${bookingId}`);

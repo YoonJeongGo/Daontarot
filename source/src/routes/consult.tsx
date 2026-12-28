@@ -857,7 +857,20 @@ function ConsultContent({
       <main className="flex-1 container mx-auto px-4 py-12">
         {restrictedTarotist && restrictedTarotist === selected && <BookingRestrictionNotice />}
         <div className="mb-6 space-y-3">
-          <h1 className="font-display text-3xl font-semibold">타로 예약</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="font-display text-3xl font-semibold">예약 상담</h1>
+            {!pendingAttempt && !submitting && (
+              <Link
+                to="/instant"
+                search={selected ? { counselorId: selected } : {}}
+                className="inline-flex min-h-11 items-center text-sm text-gold"
+              >
+                {selectedTarotist
+                  ? selectedTarotist.name + " 선생님 실시간 접수 확인"
+                  : "실시간 상담"}
+              </Link>
+            )}
+          </div>
           <ol aria-label="예약 단계" className="flex flex-wrap gap-3 text-sm text-muted-foreground">
             <li>1 선생님 선택</li>
             <li>2 날짜·시간</li>

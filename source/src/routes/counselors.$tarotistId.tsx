@@ -22,6 +22,7 @@ import { TarotistReviews } from "@/components/tarotist-reviews";
 import { CounselorPublicExtensions } from "@/components/counselor-extensions";
 import { CounselorNewsPreview } from "@/components/counselor-news-preview";
 import { useAuth } from "@/lib/auth";
+import { activeTicket, syncDesk, type Snapshot } from "@/lib/instant-consult";
 import {
   getCounselorProfileFn,
   getMyCounselorLibraryFn,
@@ -194,6 +195,7 @@ export function CounselorDetailPage() {
             <CounselorProfileContent
               key={result.data.id}
               profile={result.data}
+              actorId={!loading && !error ? user?.id : undefined}
               showExternalLinks={false}
               consultSearch={consultSearch}
               returnPath={loginReturn}
@@ -248,13 +250,144 @@ export function CounselorDetailPage() {
   );
 }
 
+// The public profile reloads on focus and at vacation boundaries. Scope each
+// private snapshot to this viewer and teacher, then retire it without polling.
+function ProfileConsultationActions({
+  actorId,
+  profile,
+  selection,
+}: {
+  actorId?: string;
+  profile: CounselorProfile;
+  selection: ConsultSearch;
+}) {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const counselorId = profile.id;
+  useEffect(() => {
+    if (!actorId) return;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setSnapshot(null);
+    }, 30_000);
+    void syncDesk(actorId, counselorId, actorId, { action: "list" }, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted && data.actorId === actorId) setSnapshot(data);
+      })
+      .catch(() => {
+        // An unverified desk is never presented as open or closed.
+      });
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [actorId, counselorId]);
+
+  const ticket = snapshot?.items.find(activeTicket);
+  const restricted = !!snapshot?.discipline?.activeUntil;
+  const sameTeacher = ticket?.counselorId === counselorId;
+  const offer = snapshot?.offers.find((row) => row.id === counselorId && row.online);
+  const takingRequests =
+    !restricted && !!offer?.free && offer.waiting < 20 && profile.vacation?.state !== "active";
+  const returning = !!(selection.date || selection.time || selection.partySize !== undefined);
+  const instantPrimary = !!(sameTeacher || (!ticket && takingRequests && !returning));
+  const price = (
+    (sameTeacher ? ticket?.price : null) ??
+    offer?.price ??
+    profile.price30min
+  ).toLocaleString("ko-KR");
+  const selectionText = [
+    selection.date,
+    selection.time,
+    typeof selection.partySize === "number" ? selection.partySize + "명" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <section
+      className="space-y-4 rounded-2xl border border-gold/20 bg-card/40 p-4 sm:p-5"
+      aria-label="상담 예약 안내"
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="text-sm text-muted-foreground">1명 · 30분 기준</span>
+        <strong className="text-lg tabular-nums">{price}원</strong>
+      </div>
+      {selectionText && <p className="text-sm">선택한 예약 조건 · {selectionText}</p>}
+      {selection.partySize === "invalid" && (
+        <p className="text-sm">예약 화면에서 인원을 다시 선택해 주세요.</p>
+      )}
+      <div className="grid gap-2 min-[365px]:grid-cols-2">
+        <Button variant={instantPrimary ? "outlineGold" : "gold"} asChild>
+          <Link to="/consult" search={selection}>
+            예약 시간 보기
+          </Link>
+        </Button>
+        {sameTeacher && ticket?.state === "confirmed" && ticket.bookingId ? (
+          <Button variant="gold" asChild>
+            <Link to="/consult-room/$bookingId" params={{ bookingId: ticket.bookingId }}>
+              상담방 입장
+            </Link>
+          </Button>
+        ) : sameTeacher && ticket?.state === "pending_payment" && ticket.bookingId ? (
+          <Button variant="gold" asChild>
+            <Link to="/payments/checkout" search={{ bookingId: ticket.bookingId }}>
+              입금 안내 · 보고
+            </Link>
+          </Button>
+        ) : ticket ? (
+          <Button variant={instantPrimary ? "gold" : "outlineGold"} asChild>
+            <Link to="/instant">{sameTeacher ? "내 대기 순서 보기" : "내 실시간 신청 보기"}</Link>
+          </Button>
+        ) : restricted ? (
+          <Button variant="outline" asChild>
+            <Link to="/instant" search={{ counselorId }}>
+              신청 제한 안내
+            </Link>
+          </Button>
+        ) : takingRequests || (!snapshot && profile.vacation?.state !== "active") ? (
+          <Button variant={instantPrimary ? "gold" : "outlineGold"} asChild>
+            <Link to="/instant" search={{ counselorId }}>
+              {takingRequests ? "실시간 상담 신청" : "실시간 접수 확인"}
+            </Link>
+          </Button>
+        ) : (
+          <Button variant="outline" asChild>
+            <Link to="/instant">다른 선생님 보기</Link>
+          </Button>
+        )}
+      </div>
+      {ticket && !sameTeacher ? (
+        <p className="text-sm text-muted-foreground">다른 선생님께 신청한 실시간 상담이 있어요.</p>
+      ) : !ticket && restricted ? (
+        <p className="text-sm text-muted-foreground">
+          새 실시간 신청이 일시 제한됐어요. 예약 상담은 이용할 수 있어요.
+        </p>
+      ) : !ticket && (snapshot || profile.vacation?.state === "active") ? (
+        <p className="text-sm text-muted-foreground">
+          {takingRequests
+            ? "실시간 접수 중 · 대기 " + offer.waiting + "명"
+            : "지금은 이 선생님께 실시간 상담을 신청할 수 없어요."}
+        </p>
+      ) : null}
+      <CounselorTrialEntry counselorId={counselorId} selection={selection} />
+      <div className="space-y-2 border-t border-gold/15 pt-4">
+        <h2 className="font-medium">예약 전에도 선생님께 물어보세요</h2>
+        <InquiryPurposeLauncher counselorId={counselorId} />
+      </div>
+    </section>
+  );
+}
+
 export function CounselorProfileContent({
+  actorId,
   profile,
   showExternalLinks = true,
   consultSearch,
   returnPath,
   refresh,
 }: {
+  actorId?: string;
   profile: CounselorProfile;
   showExternalLinks?: boolean;
   consultSearch?: ConsultSearch;
@@ -298,25 +431,12 @@ export function CounselorProfileContent({
           링크 복사
         </Button>
       </header>
-      <div className="flex flex-wrap gap-3" aria-label="상담 예약 안내">
-        <Button variant="gold" asChild>
-          <Link
-            to="/consult"
-            search={parseConsultSearch({ ...consultSearch, tarotistId: profile.id })}
-          >
-            예약 시간 보기
-          </Link>
-        </Button>
-        <CounselorTrialEntry counselorId={profile.id} selection={consultSearch} />
-        <InquiryPurposeLauncher counselorId={profile.id} />
-        <Button variant="ghost" asChild>
-          <Link to="/support">고객센터</Link>
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        예약 화면에서 날짜·시간·금액을 확인해 주세요. 문의 채팅은 유료 상담·전화·영상통화를 제공하지
-        않아요.
-      </p>
+      <ProfileConsultationActions
+        key={`${actorId ?? "guest"}:${profile.id}`}
+        actorId={actorId}
+        profile={profile}
+        selection={parseConsultSearch({ ...consultSearch, tarotistId: profile.id })}
+      />
       <section
         id="vacation"
         tabIndex={-1}
@@ -373,6 +493,9 @@ export function CounselorProfileContent({
         <a className="py-3" href="#faq">
           FAQ
         </a>
+        <Link className="py-3 sm:ml-auto" to="/support">
+          고객센터
+        </Link>
       </nav>
       {copyMessage && (
         <p role="status" className="text-sm">
@@ -389,7 +512,7 @@ export function CounselorProfileContent({
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">이용 방식</dt>
+          <dt className="text-xs text-muted-foreground">예약 유형</dt>
           <dd>
             {CATALOG_METHODS.filter((item) => profile.methods.includes(item.value))
               .map((item) => item.label)
@@ -399,10 +522,6 @@ export function CounselorProfileContent({
         <div>
           <dt className="text-xs text-muted-foreground">공개 활동 지역</dt>
           <dd className="break-words">{profile.region || "미등록"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">30분 기준 금액</dt>
-          <dd>{profile.price30min.toLocaleString("ko-KR")}원</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">공개 후기</dt>

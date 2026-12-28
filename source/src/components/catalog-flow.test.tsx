@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   authLoading: false,
   authError: null as string | null,
   profile: vi.fn(),
+  desk: vi.fn(),
   library: vi.fn(),
   favorite: vi.fn(),
   view: vi.fn(),
@@ -96,6 +97,10 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("@/lib/auth", () => ({
   useAuth: () => ({ user: mocks.user, loading: mocks.authLoading, error: mocks.authError }),
+}));
+vi.mock("@/lib/instant-consult", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/instant-consult")>()),
+  syncDesk: mocks.desk,
 }));
 vi.mock("@/components/site-header", () => ({ SiteHeader: () => null }));
 vi.mock("@/components/site-footer", () => ({ SiteFooter: () => null }));
@@ -242,6 +247,7 @@ beforeEach(() => {
   mocks.deleteSearch.mockResolvedValue({ actorId, changed: true });
   mocks.deleteViews.mockResolvedValue({ actorId, changed: true });
   mocks.profile.mockResolvedValue(profile);
+  mocks.desk.mockResolvedValue({ actorId, offers: [], items: [] });
   mocks.management.mockResolvedValue(management());
   mocks.save.mockResolvedValue(management({ revision: 2 }));
   mocks.newsList.mockResolvedValue({ items: [], total: 0, page: 1, size: 10 });
@@ -256,6 +262,111 @@ beforeEach(() => {
   });
 });
 
+describe("profile consultation choices", () => {
+  const offer = { id: counselorId, price: 30000, online: true, free: true, waiting: 2 };
+  it("routes restricted customers to their own notice even when this teacher is available", async () => {
+    mocks.desk.mockResolvedValue({
+      actorId,
+      offers: [offer],
+      items: [],
+      discipline: { activeUntil: "2027-01-08T04:00:00Z" },
+    });
+    render(<CounselorDetailPage />);
+    expect(await screen.findByRole("link", { name: "신청 제한 안내" })).toHaveAttribute(
+      "href",
+      "/instant?counselorId=" + counselorId,
+    );
+    expect(screen.getByRole("link", { name: "예약 시간 보기" })).toHaveClass("bg-gold-gradient");
+    expect(screen.queryByRole("link", { name: "실시간 상담 신청" })).toBeNull();
+  });
+  it("keeps a guest's selected teacher and does not equate presence with an open desk", async () => {
+    mocks.user = null;
+    mocks.profile.mockResolvedValue({ ...profile, presence: "online", todayAvailable: true });
+    render(<CounselorDetailPage />);
+    expect(await screen.findByRole("link", { name: "실시간 접수 확인" })).toHaveAttribute(
+      "href",
+      "/instant?counselorId=" + counselorId,
+    );
+    expect(screen.queryByText(/실시간 접수 중/)).toBeNull();
+    expect(mocks.desk).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("combobox", { name: "문의 목적" }), {
+      target: { value: "booking_availability" },
+    });
+    expect(screen.getByRole("link", { name: "문의하기" })).toHaveAttribute(
+      "href",
+      "/messages?counselorId=" + counselorId + "&purpose=booking_availability",
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "채팅 상담 15분 가능 여부 묻기" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "희망 인원" }), {
+      target: { value: "2" },
+    });
+    expect(screen.getByRole("link", { name: "문의하기" })).toHaveAttribute(
+      "href",
+      "/messages?counselorId=" + counselorId + "&purpose=booking_availability&chat15Party=2",
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "문의 목적" }), {
+      target: { value: "usage" },
+    });
+    expect(screen.getByRole("link", { name: "문의하기" })).toHaveAttribute(
+      "href",
+      "/messages?counselorId=" + counselorId + "&purpose=usage",
+    );
+  });
+  it("promotes only verified requests and never replaces a returning date or party size", async () => {
+    mocks.search = { partySize: 3, date: "2027-01-08", time: "17:30" };
+    mocks.desk.mockResolvedValue({ actorId, offers: [offer], items: [] });
+    render(<CounselorDetailPage />);
+    expect(await screen.findByRole("link", { name: "실시간 상담 신청" })).toHaveAttribute(
+      "href",
+      "/instant?counselorId=" + counselorId,
+    );
+    expect(screen.getByText(/실시간 접수 중 · 대기 2명/)).toBeVisible();
+    expect(screen.getByText(/선택한 예약 조건 · 2027-01-08 · 17:30 · 3명/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "예약 시간 보기" })).toHaveClass("bg-gold-gradient");
+    expect(mocks.desk).toHaveBeenCalledWith(
+      actorId,
+      counselorId,
+      expect.any(String),
+      { action: "list" },
+      expect.any(AbortSignal),
+    );
+    mocks.desk.mockResolvedValue({ actorId, offers: [{ ...offer, free: false }], items: [] });
+    fireEvent.focus(window);
+    expect(await screen.findByRole("link", { name: "다른 선생님 보기" })).toHaveAttribute(
+      "href",
+      "/instant",
+    );
+    expect(screen.queryByRole("link", { name: "실시간 상담 신청" })).toBeNull();
+  });
+  it.each([
+    ["queued", "내 대기 순서 보기", "/instant"],
+    ["pending_payment", "입금 안내 · 보고", "/payments/checkout?bookingId=" + searchId],
+    ["confirmed", "상담방 입장", "/consult-room/" + searchId],
+  ])(
+    "shows the next step for an existing %s request on this profile",
+    async (state, label, href) => {
+      mocks.desk.mockResolvedValue({
+        actorId,
+        offers: [],
+        items: [{ counselorId, bookingId: searchId, price: 30000, state }],
+      });
+      render(<CounselorDetailPage />);
+      expect(await screen.findByRole("link", { name: label })).toHaveAttribute("href", href);
+      expect(screen.queryByRole("link", { name: "실시간 상담 신청" })).toBeNull();
+    },
+  );
+  it("drops stale offers when the viewer switches accounts", async () => {
+    const pending = deferred<unknown>();
+    mocks.desk.mockReturnValueOnce(pending.promise);
+    const view = render(<CounselorDetailPage />);
+    await waitFor(() => expect(mocks.desk).toHaveBeenCalledOnce());
+    mocks.user = null;
+    view.rerender(<CounselorDetailPage />);
+    await act(async () => pending.resolve({ actorId, offers: [offer], items: [] }));
+    expect(screen.queryByRole("link", { name: "실시간 상담 신청" })).toBeNull();
+    expect(screen.getByRole("link", { name: "실시간 접수 확인" })).toBeVisible();
+  });
+});
 describe("public vacation detail and catalog flow", () => {
   it("offers note support only when available and keeps that condition on navigation to the profile", async () => {
     mocks.user = null;

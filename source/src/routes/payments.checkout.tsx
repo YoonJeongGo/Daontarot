@@ -1,3 +1,4 @@
+import { ConsultRoomLink } from "@/components/consult-room";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
@@ -48,6 +49,8 @@ type PaymentSettings = {
 };
 
 type BookingSummary = {
+  is_instant?: boolean;
+  payment_due_at?: string | null;
   id: string;
   price: number;
   booking_date: string;
@@ -93,7 +96,7 @@ function PaymentCheckoutContent() {
     const { data: b, error: bErr } = await supabase
       .from("bookings")
       .select(
-        "id, price, booking_date, booking_time, party_size, duration_min, payment_status, status, depositor_name, paid_at",
+        "id, is_instant, payment_due_at, price, booking_date, booking_time, party_size, duration_min, payment_status, status, depositor_name, paid_at",
       )
       .eq("id", bookingId)
       .eq("user_id", user?.id ?? "")
@@ -188,6 +191,16 @@ function PaymentCheckoutContent() {
     }
   };
 
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!booking?.is_instant || booking.status !== "pending_payment") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [booking?.is_instant, booking?.status]);
+  const overdue =
+    booking?.is_instant &&
+    booking.status === "pending_payment" &&
+    (!booking.payment_due_at || Date.parse(booking.payment_due_at) <= now);
   const isPaid = booking?.payment_status === "paid";
   const isCancelled = booking?.status === "cancelled";
   const isRefunded = booking?.payment_status === "refunded";
@@ -264,13 +277,26 @@ function PaymentCheckoutContent() {
             <Card className="mt-4">
               <CardHeader>
                 <CardTitle className="text-base">
-                  타로 상담 {booking.booking_date} {String(booking.booking_time).slice(0, 5)} (
-                  {booking.party_size}명 · {booking.duration_min}분) ·{" "}
+                  {booking.is_instant
+                    ? "실시간 상담"
+                    : "타로 상담 " +
+                      booking.booking_date +
+                      " " +
+                      String(booking.booking_time).slice(0, 5)}{" "}
+                  ({booking.party_size}명 · {booking.duration_min}분) ·{" "}
                   {booking.price.toLocaleString()}원
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                {isCancelled || isRefunded ? (
+                {overdue ? (
+                  <div role="alert">
+                    입금 보고 기한이 지났어요. 추가 이체를 멈추고 이미 입금했다면{" "}
+                    <Link className="underline" to="/support">
+                      고객센터
+                    </Link>
+                    에 문의해 주세요.
+                  </div>
+                ) : isCancelled || isRefunded ? (
                   <p className="text-sm text-muted-foreground" data-testid="deposit-closed">
                     {isRefunded
                       ? "환불 처리된 예약이에요."
@@ -285,7 +311,11 @@ function PaymentCheckoutContent() {
                       입금자명 {booking.depositor_name ?? "-"}
                       {booking.paid_at && ` · ${new Date(booking.paid_at).toLocaleString("ko-KR")}`}
                     </p>
-                    <div className="flex gap-2 pt-1">
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <ConsultRoomLink
+                        bookingId={booking.id}
+                        archived={booking.status === "completed"}
+                      />
                       <Button asChild variant="outline" size="sm">
                         <Link to="/booking/$bookingId" params={{ bookingId: booking.id }}>
                           예약 상세 보기
@@ -298,13 +328,38 @@ function PaymentCheckoutContent() {
                   </div>
                 ) : (
                   <>
-                    <p className="text-xs text-muted-foreground">
-                      저장된 본인 연락처로 입금 보고를 진행합니다. 이름·연락처 확인이나 일정 변경은{" "}
-                      <Link to="/checkout" search={{ bookingId: booking.id }} className="underline">
-                        예약 입금 안내
-                      </Link>
-                      에서 할 수 있습니다.
-                    </p>
+                    {booking.is_instant && booking.payment_due_at ? (
+                      <div className="space-y-2 rounded-xl border border-gold/40 p-3 text-sm">
+                        <p className="font-medium">
+                          입금 보고 마감까지{" "}
+                          {Math.max(
+                            0,
+                            Math.ceil((Date.parse(booking.payment_due_at) - now) / 1000),
+                          )}
+                          초
+                        </p>
+                        <p>
+                          입금 후 기한 안에 아래 보고를 마쳐 주세요. 마감이 임박했다면 새로 이체하지
+                          마세요.
+                        </p>
+                        <Link to="/instant" className="underline">
+                          신청 상태 확인 · 미입금 취소
+                        </Link>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        저장된 본인 연락처로 입금 보고를 진행합니다. 이름·연락처 확인이나 일정
+                        변경은{" "}
+                        <Link
+                          to="/checkout"
+                          search={{ bookingId: booking.id }}
+                          className="underline"
+                        >
+                          예약 입금 안내
+                        </Link>
+                        에서 할 수 있습니다.
+                      </p>
+                    )}
                     {settings ? (
                       <div className="rounded-md border bg-muted/40 p-4 text-sm">
                         <div className="flex items-center justify-between gap-2">
@@ -358,7 +413,11 @@ function PaymentCheckoutContent() {
                       )}
                       <Button
                         className="w-full"
-                        disabled={submitting || depositorName.trim().length === 0}
+                        disabled={
+                          submitting ||
+                          depositorName.trim().length === 0 ||
+                          (!!booking.is_instant && !settings)
+                        }
                         onClick={() => void submit()}
                         data-testid="deposit-report-button"
                       >

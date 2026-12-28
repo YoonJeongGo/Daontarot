@@ -1,10 +1,25 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Link } from "@tanstack/react-router";
+import { Flag } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/lib/auth";
 import { useCommunityLoad } from "@/lib/use-community-load";
 import { useSupportMutation } from "@/lib/support-client";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
+import { inquiryConnectionLabel, inquiryRows, inquiryShouldSend } from "@/lib/inquiry-display";
+import { inquiryPurposeLabels } from "@/lib/inquiry-purpose";
+import { safeActionError } from "@/lib/action-error";
 import { useInquiryTimeline } from "@/lib/use-inquiry-chat";
 import { InquiryInboxList } from "./inquiry-inbox";
 import { InquiryLinkedBookings } from "./inquiry-linked-bookings";
@@ -36,7 +51,23 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { CatalogFailure, catalogFieldClass } from "./catalog-ui";
-const when = (value: string) => new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+const knownSendErrors = new Set([
+  "전송 실패",
+  "현재 이용할 수 없는 상담사 또는 문의입니다.",
+  "계정이 변경되었습니다.",
+  "메시지나 요청이 많습니다. 잠시 후 다시 시도해주세요.",
+  "이 문의방의 메시지 전송이 제한되었습니다. 이전 대화와 예약 권리는 유지되며 고객센터를 이용할 수 있습니다.",
+  "담당 계정이 변경되어 새 문의 연결을 확인해야 합니다. 고객센터에 문의해주세요.",
+  "같은 전송 번호가 다른 내용에 사용되었습니다. 입력을 확인해주세요.",
+]);
+function sendErrorText(error: string) {
+  return knownSendErrors.has(error)
+    ? error
+    : safeActionError(
+        new Error(error),
+        "전송을 확인하지 못했어요. 작성한 메시지를 다시 보내주세요.",
+      );
+}
 const InquiryServiceQuotes = lazy(() =>
   import("./inquiry-service-quotes").then((module) => ({ default: module.InquiryServiceQuotes })),
 );
@@ -75,8 +106,8 @@ export function InquiryShell({
         <details className="text-sm text-muted-foreground">
           <summary className="cursor-pointer py-2">문의 이용 안내</summary>
           <p className="py-2">
-            예약 시간과 이용 방법을 묻는 공간이에요. 유료 채팅 상담·전화·영상 연결은 제공하지
-            않아요.
+            예약 시간과 이용 방법을 묻는 공간이에요. 이 문의방에서는 유료 상담이나 전화·영상 연결을
+            제공하지 않아요.
           </p>
           <p>
             <Link to="/support" className="underline">
@@ -198,6 +229,28 @@ export function ConversationSession({
   const send = useServerFn(sendInquiryMessageFn);
   const mutation = useSupportMutation(actorId);
   const [body, setBody] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const restoreInput = useRef(false);
+  const [sentSeq, setSentSeq] = useState(0);
+  const peerRead = timeline.room?.peerReadSeq ?? 0;
+  const rows = useMemo(
+    () => inquiryRows(timeline.messages, peerRead, timeline.unreadAfter),
+    [timeline.messages, peerRead, timeline.unreadAfter],
+  );
+  const waitingForSentMessage = sentSeq > (timeline.messages.at(-1)?.seq ?? 0);
+  const hasRoom = !!timeline.room;
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.style.height = "auto";
+    if (body) field.style.height = field.scrollHeight + 2 + "px";
+  }, [body, hasRoom]);
+  useEffect(() => {
+    if (mutation.pending || !restoreInput.current) return;
+    restoreInput.current = false;
+    if (document.activeElement === document.body || document.activeElement === input.current)
+      input.current?.focus({ preventScroll: true });
+  }, [mutation.pending]);
   const openedFromWork =
     openCounselorQuotes && !!timeline.room?.serviceQuotesEnabled && !timeline.room.amCustomer;
   const [optionsOverride, setOptionsOpen] = useState<boolean>();
@@ -208,16 +261,23 @@ export function ConversationSession({
   const unsaved = useUnsavedChanges(body);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!body.trim() || !timeline.room?.canSend) return;
+    if (!body.trim() || mutation.pending || !timeline.room?.canSend) return;
+    restoreInput.current =
+      document.activeElement === input.current ||
+      document.activeElement?.getAttribute("data-testid") === "inquiry-send";
     void mutation.run(
       `inquiry-message:${roomId}`,
       { body: body.trim() },
       async (requestId) => {
-        const result = await send({ data: { roomId, body: body.trim(), requestId } });
+        const result = await send({
+          data: { roomId, body: body.trim(), requestId, expectedActorId: actorId },
+        });
         if (result.actorId !== actorId) throw new Error("계정이 변경되었습니다.");
+        if (!Number.isSafeInteger(result.seq) || result.seq < 1) throw new Error("전송 실패");
         return result;
       },
-      () => {
+      (receipt) => {
+        setSentSeq(receipt.seq);
         unsaved.clear("");
         setBody("");
         scroll.jumpToLatest();
@@ -248,9 +308,21 @@ export function ConversationSession({
           >
             {timeline.room?.peerLabel ?? "문의 채팅"}
           </h1>
-          <p data-testid="inquiry-connection" className="text-xs text-muted-foreground">
-            {timeline.connection === "connected" ? "연결됨" : "연결 확인 중"}
-          </p>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span
+              aria-hidden="true"
+              className={`size-2 shrink-0 rounded-full ${timeline.connection === "connected" ? "bg-emerald-400" : "bg-gold"}`}
+            />
+            <span role="status" data-testid="inquiry-connection" className="shrink-0">
+              {inquiryConnectionLabel(timeline.connection)}
+            </span>
+            <span className="truncate">
+              ·{" "}
+              {timeline.room?.purpose
+                ? inquiryPurposeLabels[timeline.room.purpose.kind]
+                : "일반 문의"}
+            </span>
+          </div>
         </div>
         <Button
           variant="ghost"
@@ -269,6 +341,45 @@ export function ConversationSession({
           aria-label="대화 설정"
           className="max-h-[35%] shrink-0 space-y-3 overflow-y-auto border-b p-3"
         >
+          {timeline.room && (
+            <>
+              {timeline.room.bookingIds.length > 0 && (
+                <InquiryLinkedBookings
+                  key={`${actorId}:${roomId}:${timeline.room.amCustomer}:${timeline.room.bookingIds.join(",")}`}
+                  actorId={actorId}
+                  room={timeline.room}
+                />
+              )}
+              <div className="flex flex-wrap gap-x-4 text-sm text-gold">
+                {timeline.room.amCustomer ? (
+                  <>
+                    <Link
+                      className="inline-flex min-h-11 items-center"
+                      to="/consult"
+                      search={{ tarotistId: timeline.room.counselorId }}
+                    >
+                      이 선생님 예약하기
+                    </Link>
+                    <Link
+                      className="inline-flex min-h-11 items-center"
+                      to="/instant"
+                      search={{ counselorId: timeline.room.counselorId }}
+                    >
+                      실시간 접수 확인
+                    </Link>
+                  </>
+                ) : (
+                  <Link
+                    className="inline-flex min-h-11 items-center"
+                    to="/counselor-dashboard"
+                    search={{ profile: timeline.room.counselorId }}
+                  >
+                    선생님 상담실
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
           {timeline.room && (
             <InquiryPurposePanel
               actorId={actorId}
@@ -293,8 +404,8 @@ export function ConversationSession({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            예약 시간과 이용 방법을 묻는 일반 문의예요. 유료 채팅 상담·전화·영상 연결은 제공하지
-            않아요.
+            예약 시간과 이용 방법을 묻는 일반 문의방이에요. 유료 상담은 예약에 연결된 상담방에서
+            진행해 주세요.
           </p>
           <p className="text-xs text-muted-foreground">비밀번호 등 민감한 정보는 보내지 마세요.</p>
           {timeline.room?.phoneTrialEnabled === true && (
@@ -310,13 +421,6 @@ export function ConversationSession({
           )}
           {timeline.room && (
             <>
-              {timeline.room.bookingIds.length > 0 && (
-                <InquiryLinkedBookings
-                  key={`${actorId}:${roomId}:${timeline.room.amCustomer}:${timeline.room.bookingIds.join(",")}`}
-                  actorId={actorId}
-                  room={timeline.room}
-                />
-              )}
               <PeerRestriction
                 key={`${actorId}:${roomId}`}
                 actorId={actorId}
@@ -341,6 +445,11 @@ export function ConversationSession({
           />
         </Suspense>
       )}
+      {timeline.error && (
+        <div className="max-h-[25%] shrink-0 overflow-y-auto px-3 py-1">
+          <CatalogFailure message={timeline.error} retry={timeline.reload} />
+        </div>
+      )}
       <div
         ref={scroll.viewportRef}
         onScroll={scroll.onScroll}
@@ -352,7 +461,6 @@ export function ConversationSession({
         style={{ overflowAnchor: "none" }}
       >
         {timeline.loading && <p role="status">대화 조회 중</p>}
-        {timeline.error && <CatalogFailure message={timeline.error} retry={timeline.reload} />}
         {timeline.room && (
           <>
             {timeline.older && (
@@ -369,33 +477,28 @@ export function ConversationSession({
                 </Button>
               </div>
             )}
-            <ol className="space-y-3" aria-label="문의 메시지" data-testid="inquiry-messages">
-              {timeline.messages.map((message) => (
-                <li
-                  key={message.seq}
-                  className={`max-w-full rounded-xl border p-3 ${message.mine ? "ml-5 border-gold/30 bg-gold/5 sm:ml-12" : "mr-5 bg-card/40 sm:mr-12"}`}
-                  data-testid="inquiry-message"
-                  data-inquiry-seq={message.seq}
-                >
-                  <p className="break-words text-xs text-muted-foreground">
-                    {message.mine ? "나" : timeline.room!.peerLabel} · {when(message.createdAt)}
-                    {message.mine &&
-                      (message.seq <= timeline.room!.peerReadSeq ? " · 읽음" : " · 미읽음")}
-                  </p>
-                  <p
-                    className="mt-2 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]"
-                    data-testid="inquiry-message-body"
-                  >
-                    {message.body}
-                  </p>
-                  {!message.mine && (
-                    <ReportInquiry actorId={actorId} roomId={roomId} message={message} />
-                  )}
-                </li>
-              ))}
-            </ol>
+            <InquiryBubbles
+              rows={rows}
+              peerLabel={timeline.room.peerLabel}
+              actorId={actorId}
+              roomId={roomId}
+              earlierUnread={
+                timeline.older &&
+                timeline.unreadAfter !== null &&
+                (timeline.messages[0]?.seq ?? 0) > timeline.unreadAfter + 1
+              }
+            />
             {!timeline.messages.length && (
-              <p className="text-sm">아직 메시지가 없습니다. 문의 내용을 남겨주세요.</p>
+              <div className="mx-auto max-w-xs space-y-2 py-6 text-center">
+                <p className="font-semibold">
+                  {timeline.room.amCustomer ? "선생님께 문의하기" : "손님과의 문의 채팅"}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {timeline.room.amCustomer
+                    ? "예약 가능한 날짜나 이용 방법을 물어보세요."
+                    : "아직 메시지가 없어요. 먼저 안내를 보낼 수도 있어요."}
+                </p>
+              </div>
             )}
           </>
         )}
@@ -427,7 +530,12 @@ export function ConversationSession({
               관련 도움은 고객센터에 요청할 수 있습니다.
             </p>
           )}
-          <form onSubmit={submit} className="space-y-2">
+          {waitingForSentMessage && (
+            <p role="status" className="pb-1 text-right text-xs text-muted-foreground">
+              전송 완료 · 대화 내용을 불러오고 있어요.
+            </p>
+          )}
+          <form onSubmit={submit} className="space-y-1">
             {inboxSearch.chat15Party &&
               timeline.room.amCustomer &&
               timeline.room.canSend &&
@@ -449,19 +557,37 @@ export function ConversationSession({
             </label>
             <div className="flex items-end gap-2">
               <textarea
+                ref={input}
                 id="inquiry-body"
                 data-testid="inquiry-message-input"
-                className={`${catalogFieldClass} min-h-12 min-w-0 flex-1 resize-none`}
-                rows={2}
-                placeholder="메시지 입력"
+                className="max-h-[min(8rem,24dvh)] min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-border bg-secondary/60 px-3.5 py-2.5 text-base leading-6 focus-visible:outline-gold"
+                rows={1}
+                aria-describedby="inquiry-hint"
+                autoComplete="off"
+                placeholder="메시지"
                 value={body}
                 maxLength={4000}
                 disabled={mutation.pending || !timeline.room.canSend}
-                onChange={(e) => setBody(e.target.value)}
+                onChange={(event) => {
+                  setBody(event.target.value);
+                  if (mutation.error) mutation.clear();
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    !inquiryShouldSend(
+                      event.nativeEvent,
+                      window.matchMedia?.("(pointer: coarse)").matches ?? false,
+                    )
+                  )
+                    return;
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }}
               />
               <Button
                 type="submit"
                 data-testid="inquiry-send"
+                className="max-w-[40%] rounded-2xl px-3"
                 variant="gold"
                 disabled={mutation.pending || !timeline.room.canSend || !body.trim()}
               >
@@ -475,13 +601,103 @@ export function ConversationSession({
             >
               <span>{body.length} / 4,000</span>
             </div>
-            {mutation.error && <CatalogFailure message={mutation.error} />}
+            <p
+              id="inquiry-hint"
+              className="hidden text-xs text-muted-foreground sm:pointer-fine:block"
+            >
+              Enter로 전송 · Shift + Enter로 줄바꿈 · 휴대폰은 보내기 버튼을 눌러주세요.
+            </p>
+            {mutation.error && <CatalogFailure message={sendErrorText(mutation.error)} />}
           </form>
         </div>
       )}
     </div>
   );
 }
+// Editing the composer should not redraw the entire paginated conversation.
+const InquiryBubbles = memo(function InquiryBubbles({
+  rows,
+  peerLabel,
+  actorId,
+  roomId,
+  earlierUnread,
+}: {
+  rows: ReturnType<typeof inquiryRows>;
+  peerLabel: string;
+  actorId: string;
+  roomId: string;
+  earlierUnread: boolean;
+}) {
+  return (
+    <ol aria-label="문의 메시지" data-testid="inquiry-messages">
+      {rows.map(({ message, date, time, first, last, read, unreadBoundary }) => (
+        <li
+          key={message.seq}
+          className={first ? "pt-4 first:pt-0" : "pt-1"}
+          data-testid="inquiry-message"
+          data-inquiry-seq={message.seq}
+          data-inquiry-side={message.mine ? "mine" : "peer"}
+        >
+          {date && (
+            <div className="mb-4 flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              <time dateTime={message.createdAt}>{date}</time>
+              <span className="h-px flex-1 bg-border" />
+            </div>
+          )}
+          {unreadBoundary && (
+            <p
+              className="mb-3 rounded-lg bg-gold/10 py-1 text-center text-xs text-gold"
+              data-inquiry-unread
+            >
+              {earlierUnread
+                ? "새 메시지 · 위에서 이전 대화도 확인할 수 있어요"
+                : "여기부터 새 메시지"}
+            </p>
+          )}
+          {!message.mine && first && (
+            <p
+              aria-hidden="true"
+              className="mb-1 text-xs font-medium text-muted-foreground [overflow-wrap:anywhere]"
+            >
+              {peerLabel}
+            </p>
+          )}
+          <div className="relative">
+            <div className={`flex items-end gap-1.5 ${message.mine ? "flex-row-reverse" : "pr-9"}`}>
+              <div
+                className={`min-w-0 max-w-[76%] rounded-2xl px-3.5 py-2.5 text-[0.95rem] leading-relaxed sm:max-w-[65%] ${message.mine ? "rounded-tr-sm bg-gold text-gold-foreground" : "rounded-tl-sm bg-secondary text-secondary-foreground"}`}
+              >
+                <span className="sr-only">{message.mine ? "나" : peerLabel}</span>
+                <p
+                  dir="auto"
+                  className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  data-testid="inquiry-message-body"
+                >
+                  {message.body}
+                </p>
+              </div>
+              <div
+                className={`min-w-0 text-xs text-muted-foreground ${message.mine ? "text-right" : ""}`}
+              >
+                <div className={last ? "" : "sr-only"}>
+                  {message.mine && (
+                    <span className={read ? "block" : "block text-gold"}>
+                      {read ? "읽음" : "미읽음"}
+                    </span>
+                  )}
+                  <time dateTime={message.createdAt}>{time}</time>
+                </div>
+              </div>
+            </div>
+            {!message.mine && <ReportInquiry actorId={actorId} roomId={roomId} message={message} />}
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+});
+
 function PeerRestriction({
   actorId,
   roomId,
@@ -621,7 +837,7 @@ function PeerRestriction({
           </>
         )
       )}
-      {mutation.error && <CatalogFailure message={mutation.error} />}
+      {mutation.error && <CatalogFailure message={safeActionError(new Error(mutation.error))} />}
       <AlertDialog
         open={confirmation !== null}
         onOpenChange={(open) => {
@@ -695,8 +911,14 @@ function ReportInquiry({
       () => setReported(true),
     );
   return (
-    <details className="mt-3 space-y-2 text-xs">
-      <summary className="cursor-pointer">메시지 신고</summary>
+    <details className="group max-w-sm space-y-2 text-xs open:my-2 open:rounded-xl open:border open:p-3">
+      <summary
+        title="메시지 신고"
+        className="absolute right-0 top-0 flex size-9 cursor-pointer list-none items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground group-open:static group-open:w-fit group-open:gap-2"
+      >
+        <Flag aria-hidden="true" className="size-3.5" />
+        <span className="sr-only group-open:not-sr-only">메시지 신고</span>
+      </summary>
       {reported ? (
         <p role="status">신고를 접수했어요. 검토 후 조치하며 예약은 유지돼요.</p>
       ) : (
@@ -728,7 +950,7 @@ function ReportInquiry({
           </Button>
         </>
       )}
-      {mutation.error && <CatalogFailure message={mutation.error} />}
+      {mutation.error && <CatalogFailure message={safeActionError(new Error(mutation.error))} />}
     </details>
   );
 }

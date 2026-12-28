@@ -1,3 +1,4 @@
+import { ConsultRoomLink } from "@/components/consult-room";
 import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -37,8 +38,8 @@ import {
 export const Route = createFileRoute("/consultation/$bookingId")({
   head: () => ({
     meta: [
-      { title: "상담 진행 — 타로 상담" },
-      { name: "description", content: "결제 확정된 예약의 상담을 진행하고 기록을 남기세요." },
+      { title: "상담 기록 | 다온신타로" },
+      { name: "description", content: "상담에서 나눈 이야기와 카드 해석을 확인하세요." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -144,15 +145,22 @@ function ConsultationPage() {
       <SiteHeader />
       <main className="max-w-3xl mx-auto px-4 py-10 space-y-8">
         <div className="space-y-3">
-          <Button variant="ghost" size="sm" onClick={() => navigate({ to: "/mypage" })}>
-            <ArrowLeft className="h-4 w-4" /> 마이페이지
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              navigate({ to: myRole === "tarotist" ? "/counselor-dashboard" : "/mypage" })
+            }
+          >
+            <ArrowLeft className="h-4 w-4" />{" "}
+            {myRole === "tarotist" ? "선생님 상담실" : "마이페이지"}
           </Button>
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
-              <h1 className="font-display text-3xl font-semibold">상담 진행</h1>
+              <h1 className="font-display text-3xl font-semibold">상담 기록</h1>
               <p className="text-sm text-muted-foreground mt-1">
                 {data.canEdit
-                  ? "결제 확정된 예약입니다. 상담 내용을 자유롭게 기록하세요."
+                  ? "저장한 내용은 상대방도 볼 수 있어요. 상담이 끝나기 전에 저장해 주세요."
                   : "완료된 상담입니다. 기존 기록을 읽을 수 있으며 수정할 수 없습니다."}
               </p>
             </div>
@@ -175,14 +183,16 @@ function ConsultationPage() {
                 <Calendar className="h-4 w-4 text-gold" /> {formatDate(data.booking.bookingDate)}
               </span>
               <span className="flex items-center gap-1.5 text-muted-foreground">
-                <Clock className="h-4 w-4 text-gold" /> {data.booking.bookingTime.slice(0, 5)} ·{" "}
+                <Clock className="h-4 w-4 text-gold" />{" "}
+                {data.booking.instant ? "실시간 상담" : data.booking.bookingTime.slice(0, 5)} ·{" "}
                 {data.booking.durationMin}분
               </span>
               <span className="text-muted-foreground">
-                내 역할: {myRole === "customer" ? "고객" : "상담사"}
+                {myRole === "customer" ? "고객" : "선생님"} 화면
               </span>
             </div>
           </Card>
+          <ConsultRoomLink bookingId={bookingId} archived={!data.canEdit} />
           {!data.canEdit && (
             <Button variant="outlineGold" asChild>
               <Link to="/audio-notes" search={{ bookingId }}>
