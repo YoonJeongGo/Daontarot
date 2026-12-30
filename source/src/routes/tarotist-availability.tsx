@@ -1,30 +1,15 @@
 import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, defaultStringifySearch, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Loader2,
-  Plus,
-  Trash2,
-  Clock,
-  Save,
-  CheckCircle2,
-  Circle,
-  ArrowRight,
-  Search,
-  Download,
-} from "lucide-react";
+import { Loader2, Clock, CheckCircle2, Circle, ArrowRight, Search, Download } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "@/components/ui/select";
+  TeacherWeeklyAvailability,
+  type AvailabilityRow,
+} from "@/components/teacher-weekly-availability";
 import { Calendar } from "@/components/ui/calendar";
 import {
   Dialog,
@@ -63,16 +48,6 @@ export const Route = createFileRoute("/tarotist-availability")({
   }),
   component: AvailabilityPage,
 });
-
-type AvailabilityRow = {
-  id: string;
-  tarotist_id: string;
-  day_of_week: number;
-  start_time: string;
-  end_time: string;
-  slot_duration_min: number;
-  is_active: boolean;
-};
 
 type TarotistRow = { id: string; name: string; ownerId: string };
 
@@ -218,7 +193,6 @@ function AvailabilityWorkspace({
   const [retry, setRetry] = useState(0);
   const [rows, setRows] = useState<AvailabilityRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [stats, setStats] = useState<{ total: number; paid: number; completed: number }>({
     total: 0,
     paid: 0,
@@ -258,12 +232,6 @@ function AvailabilityWorkspace({
       // 저장 실패는 무시
     }
   }, [trackedEvents]);
-
-  // 새 행 입력 폼
-  const [newDay, setNewDay] = useState<string>("1");
-  const [newStart, setNewStart] = useState("10:00");
-  const [newEnd, setNewEnd] = useState("18:00");
-  const [newDuration, setNewDuration] = useState<string>("60");
 
   const refreshStats = async (tarotistId: string) => {
     const requestedAccount = accountRef.current;
@@ -406,99 +374,15 @@ function AvailabilityWorkspace({
     };
   }, [tarotist, trackedEvents, reviewsOnly]);
 
-  const addRow = async () => {
-    if (!tarotist) return;
-    if (newEnd <= newStart) {
-      toast.error("종료시간은 시작시간보다 늦어야 합니다");
-      return;
-    }
-    setSaving(true);
-    const { data, error } = await supabase
-      .from("tarotist_availability")
-      .insert({
-        tarotist_id: tarotist.id,
-        day_of_week: Number(newDay),
-        start_time: newStart,
-        end_time: newEnd,
-        slot_duration_min: Number(newDuration),
-        is_active: true,
-      })
-      .select()
-      .single();
-    if (!active.current) return;
-    setSaving(false);
-    if (error) {
-      toast.error(safeActionError(error, "일정을 추가하지 못했습니다."));
-      return;
-    }
-    setRows((prev) =>
-      [...prev, data as AvailabilityRow].sort(
-        (a, b) => a.day_of_week - b.day_of_week || a.start_time.localeCompare(b.start_time),
-      ),
-    );
-    toast.success("가용시간이 추가되었습니다");
-  };
-
-  const removeRow = async (id: string) => {
-    const { error } = await supabase.from("tarotist_availability").delete().eq("id", id);
-    if (!active.current) return;
-    if (error) {
-      toast.error(safeActionError(error, "일정을 삭제하지 못했습니다."));
-      return;
-    }
-    setRows((prev) => prev.filter((r) => r.id !== id));
-    toast.success("삭제되었습니다");
-  };
-
-  const toggleActive = async (row: AvailabilityRow) => {
-    const { error } = await supabase
-      .from("tarotist_availability")
-      .update({ is_active: !row.is_active })
-      .eq("id", row.id);
-    if (!active.current) return;
-    if (error) {
-      toast.error(safeActionError(error, "일정을 변경하지 못했습니다."));
-      return;
-    }
-    setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, is_active: !row.is_active } : r)));
-  };
-
-  const updateRow = async (
-    id: string,
-    patch: {
-      start_time?: string;
-      end_time?: string;
-      slot_duration_min?: number;
-      day_of_week?: number;
-    },
-  ) => {
-    const current = rows.find((r) => r.id === id);
-    if (!current) return;
-    const next = { ...current, ...patch };
-    if (next.end_time <= next.start_time) {
-      toast.error("종료시간은 시작시간보다 늦어야 합니다");
-      return;
-    }
-    const { error } = await supabase.from("tarotist_availability").update(patch).eq("id", id);
-    if (!active.current) return;
-    if (error) {
-      toast.error(safeActionError(error, "일정을 변경하지 못했습니다."));
-      return;
-    }
-    setRows((prev) =>
-      prev
-        .map((r) => (r.id === id ? next : r))
-        .sort((a, b) => a.day_of_week - b.day_of_week || a.start_time.localeCompare(b.start_time)),
-    );
-    toast.success("변경되었습니다");
-  };
-
   if (authLoading || loading) {
     return (
       <div className="min-h-screen flex flex-col">
         <SiteHeader teacherPage />
         <main className="flex-1 flex items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-gold" />
+          <p role="status" className="flex items-center gap-2">
+            <Loader2 aria-hidden className="h-6 w-6 motion-safe:animate-spin text-gold" />
+            {reviewsOnly ? "후기 정보를 불러오고 있어요." : "상담 일정을 불러오고 있어요."}
+          </p>
         </main>
         <SiteFooter />
       </div>
@@ -596,25 +480,49 @@ function AvailabilityWorkspace({
     <div className="min-h-screen flex flex-col">
       <SiteHeader teacherPage />
       <main className="flex-1 container mx-auto px-4 py-12 max-w-3xl">
-        {profiles.length > 1 && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-            <strong className="break-words">{tarotist.name}</strong>
+        <header className="mb-6 space-y-3">
+          <h1 className="font-display text-3xl font-semibold">가용시간 관리</h1>
+          <div className="flex flex-wrap items-center gap-x-4 text-sm">
+            <strong className="break-words">{tarotist.name} 선생님</strong>
+            {profiles.length > 1 && (
+              <Link
+                className="inline-flex min-h-11 items-center text-gold underline"
+                to="/tarotist-availability"
+                search={{ date: requestedDate }}
+              >
+                프로필 다시 선택
+              </Link>
+            )}
             <Link
-              className="text-gold underline"
-              to="/tarotist-availability"
-              search={{ date: requestedDate }}
+              className="inline-flex min-h-11 items-center text-gold underline"
+              to="/counselor-profile"
+              search={{ counselorId: tarotist.id }}
             >
-              프로필 다시 선택
+              내 상담사 소개 관리
             </Link>
           </div>
-        )}
+          <nav aria-label="일정 관리 바로가기" className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline">
+              <a href="#teacher-exceptions">날짜별 휴무·임시 운영</a>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <a href="#teacher-weekly">주간 가용시간</a>
+            </Button>
+            <Button asChild size="sm" variant="outline">
+              <a href="#teacher-preview">예약 현황·내보내기</a>
+            </Button>
+          </nav>
+        </header>
         <div className="mb-8 space-y-6" key={tarotist.id}>
           <TarotistPresence tarotistId={tarotist.id} />
-          <TarotistDateSchedule
-            key={requestedDate}
-            tarotistId={tarotist.id}
-            initialDate={requestedDate}
-          />
+          <div id="teacher-exceptions" tabIndex={-1} className="scroll-mt-24">
+            <TarotistDateSchedule
+              key={requestedDate}
+              tarotistId={tarotist.id}
+              initialDate={requestedDate}
+            />
+          </div>
+          <TeacherWeeklyAvailability tarotistId={tarotist.id} rows={rows} onChange={setRows} />
           <CounselorBookingOption key={`${user?.id}:${tarotist.id}`} counselorId={tarotist.id} />
           {user && (
             <CounselorChatTrialOffer
@@ -633,28 +541,18 @@ function AvailabilityWorkspace({
           <TarotistCustomerBlocks tarotistId={tarotist.id} />
           <TarotistReviewWorkspace tarotistId={tarotist.id} />
         </div>
-        <div className="mb-8">
-          <p className="text-xs tracking-[0.3em] text-gold mb-2">AVAILABILITY</p>
-          <h1 className="font-display text-3xl font-semibold mb-1">가용시간 관리</h1>
-          <Button variant="outlineGold" asChild className="my-3">
-            <Link to="/counselor-profile">내 상담사 소개 관리</Link>
-          </Button>
-          <p className="text-muted-foreground text-sm">
-            {tarotist.name} 타로 선생님의 주간 가용시간을 설정하세요. 요일별로 여러 구간을 추가할 수
-            있습니다.
-          </p>
-        </div>
-
         {/* 온보딩 안내 + 다음 단계 체크리스트 */}
         <section className="rounded-2xl border border-gold/30 bg-gradient-to-br from-gold/10 via-card/40 to-mystic/10 backdrop-blur-sm p-5 mb-6">
-          <h2 className="font-display text-lg font-semibold mb-1">타로 선생님 온보딩</h2>
+          <h2 className="font-display text-lg font-semibold mb-1">첫 예약 준비</h2>
           <p className="text-sm text-muted-foreground mb-4">
             아래 체크리스트를 따라 진행하시면 첫 예약을 받을 준비가 끝납니다.
           </p>
           {/* 실시간 추적 이벤트 선택 */}
           <div className="rounded-lg border border-gold/20 bg-background/40 p-3 mb-4">
             <div className="flex items-center justify-between mb-2">
-              <p className="text-xs font-medium text-muted-foreground">실시간 갱신할 이벤트 선택</p>
+              <p className="text-xs font-medium text-muted-foreground">
+                예약 통계를 자동으로 갱신할 때
+              </p>
               {(() => {
                 const isDefault =
                   trackedEvents.created && trackedEvents.paid && trackedEvents.completed;
@@ -683,11 +581,12 @@ function AvailabilityWorkspace({
                 return (
                   <button
                     key={opt.key}
+                    aria-pressed={active}
                     type="button"
                     onClick={() =>
                       setTrackedEvents((prev) => ({ ...prev, [opt.key]: !prev[opt.key] }))
                     }
-                    className={`text-xs px-3 py-1.5 rounded-full border transition-all ${
+                    className={`min-h-11 text-sm px-3 py-1.5 rounded-full border transition-all ${
                       active
                         ? "border-gold bg-gold/20 text-gold"
                         : "border-border bg-muted/20 text-muted-foreground hover:border-gold/40"
@@ -760,72 +659,6 @@ function AvailabilityWorkspace({
           </ol>
         </section>
 
-        {/* 새 행 추가 */}
-        <section className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5 mb-6">
-          <h2 className="font-display text-lg font-semibold mb-4 flex items-center gap-2">
-            <Plus className="h-4 w-4 text-gold" />
-            가용시간 추가
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
-            <div>
-              <Label className="text-xs mb-1.5 block">요일</Label>
-              <Select value={newDay} onValueChange={setNewDay}>
-                <SelectTrigger className="bg-input/50 border-gold/20">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DAY_NAMES.map((n, i) => (
-                    <SelectItem key={i} value={String(i)}>
-                      {n}요일
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="text-xs mb-1.5 block">시작</Label>
-              <Input
-                type="time"
-                value={newStart}
-                onChange={(e) => setNewStart(e.target.value)}
-                className="bg-input/50 border-gold/20"
-              />
-            </div>
-            <div>
-              <Label className="text-xs mb-1.5 block">종료</Label>
-              <Input
-                type="time"
-                value={newEnd}
-                onChange={(e) => setNewEnd(e.target.value)}
-                className="bg-input/50 border-gold/20"
-              />
-            </div>
-            <div>
-              <Label className="text-xs mb-1.5 block">슬롯(분)</Label>
-              <Select value={newDuration} onValueChange={setNewDuration}>
-                <SelectTrigger className="bg-input/50 border-gold/20">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="30">30분</SelectItem>
-                  <SelectItem value="60">60분</SelectItem>
-                  <SelectItem value="90">90분</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <Button onClick={addRow} disabled={saving} variant="hero">
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <>
-                  <Save className="h-4 w-4" />
-                  추가
-                </>
-              )}
-            </Button>
-          </div>
-        </section>
-
         {/* 달력 미리보기 - 주간 반복 가용시간을 날짜별 슬롯으로 시각화 */}
         <CalendarPreview
           key={`${user?.id}:${tarotist.id}:${requestedDate ?? "today"}`}
@@ -833,99 +666,6 @@ function AvailabilityWorkspace({
           tarotistId={tarotist.id}
           initialDate={requestedDate}
         />
-
-        {/* 등록된 가용시간 목록 */}
-        <section className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5">
-          <h2 className="font-display text-lg font-semibold mb-4 flex items-center gap-2">
-            <Clock className="h-4 w-4 text-gold" />
-            등록된 가용시간 ({rows.length})
-          </h2>
-          {rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">
-              등록된 가용시간이 없습니다. 위에서 추가해주세요.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {rows.map((r) => (
-                <div
-                  key={r.id}
-                  className={`flex flex-wrap items-end gap-2 p-3 rounded-lg border transition-all ${
-                    r.is_active
-                      ? "border-gold/20 bg-secondary/20"
-                      : "border-border bg-muted/10 opacity-60"
-                  }`}
-                >
-                  <div className="w-16">
-                    <Label className="text-[10px] mb-1 block text-muted-foreground">요일</Label>
-                    <Select
-                      value={String(r.day_of_week)}
-                      onValueChange={(v) => updateRow(r.id, { day_of_week: Number(v) })}
-                    >
-                      <SelectTrigger className="h-9 bg-input/50 border-gold/20 px-2">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {DAY_NAMES.map((n, i) => (
-                          <SelectItem key={i} value={String(i)}>
-                            {n}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="w-28">
-                    <Label className="text-[10px] mb-1 block text-muted-foreground">시작</Label>
-                    <Input
-                      type="time"
-                      defaultValue={r.start_time.slice(0, 5)}
-                      onBlur={(e) => {
-                        const v = e.target.value;
-                        if (v && v !== r.start_time.slice(0, 5)) updateRow(r.id, { start_time: v });
-                      }}
-                      className="h-9 bg-input/50 border-gold/20"
-                    />
-                  </div>
-                  <div className="w-28">
-                    <Label className="text-[10px] mb-1 block text-muted-foreground">종료</Label>
-                    <Input
-                      type="time"
-                      defaultValue={r.end_time.slice(0, 5)}
-                      onBlur={(e) => {
-                        const v = e.target.value;
-                        if (v && v !== r.end_time.slice(0, 5)) updateRow(r.id, { end_time: v });
-                      }}
-                      className="h-9 bg-input/50 border-gold/20"
-                    />
-                  </div>
-                  <div className="w-24">
-                    <Label className="text-[10px] mb-1 block text-muted-foreground">슬롯</Label>
-                    <Select
-                      value={String(r.slot_duration_min)}
-                      onValueChange={(v) => updateRow(r.id, { slot_duration_min: Number(v) })}
-                    >
-                      <SelectTrigger className="h-9 bg-input/50 border-gold/20 px-2">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="30">30분</SelectItem>
-                        <SelectItem value="60">60분</SelectItem>
-                        <SelectItem value="90">90분</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="ml-auto flex items-center gap-1">
-                    <Button variant="ghost" size="sm" onClick={() => toggleActive(r)}>
-                      {r.is_active ? "비활성화" : "활성화"}
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => removeRow(r.id)}>
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
       </main>
       <SiteFooter />
     </div>
@@ -1892,7 +1632,11 @@ export function CalendarPreview({
 
   return (
     <>
-      <section className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5 mb-6">
+      <section
+        id="teacher-preview"
+        tabIndex={-1}
+        className="scroll-mt-24 rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-4 sm:p-5 mb-6"
+      >
         <h2 className="font-display text-lg font-semibold mb-1 flex items-center gap-2">
           <Clock className="h-4 w-4 text-gold" />
           가용시간 & 예약 현황
@@ -1955,16 +1699,18 @@ export function CalendarPreview({
           <span className="text-xs text-muted-foreground mr-1">기간 내보내기:</span>
           <input
             type="date"
+            aria-label="내보내기 시작일"
             value={rangeFrom}
             onChange={(e) => setRangeFrom(e.target.value)}
-            className="h-7 rounded-md border border-border/60 bg-background/60 px-2 text-xs"
+            className="min-h-11 min-w-0 max-w-full rounded-md border border-border/60 bg-background/60 px-2 text-base"
           />
           <span className="text-xs text-muted-foreground">~</span>
           <input
             type="date"
+            aria-label="내보내기 종료일"
             value={rangeTo}
             onChange={(e) => setRangeTo(e.target.value)}
-            className="h-7 rounded-md border border-border/60 bg-background/60 px-2 text-xs"
+            className="min-h-11 min-w-0 max-w-full rounded-md border border-border/60 bg-background/60 px-2 text-base"
           />
           {[7, 14, 30].map((n) => (
             <button
@@ -2129,9 +1875,10 @@ export function CalendarPreview({
           <span className="text-xs text-muted-foreground mr-1">표시 필터:</span>
           <button
             type="button"
+            aria-pressed={availableOnly}
             onClick={() => setAvailableOnly((v) => !v)}
             className={cn(
-              "text-[11px] px-2 py-1 rounded-md border font-medium transition-all",
+              "min-h-11 text-sm px-2 py-1 rounded-md border font-medium transition-all",
               availableOnly
                 ? "border-gold bg-gold/20 text-gold"
                 : "border-border bg-muted/20 text-muted-foreground hover:border-gold/40",
@@ -2146,6 +1893,7 @@ export function CalendarPreview({
               <button
                 key={s}
                 type="button"
+                aria-pressed={active}
                 disabled={availableOnly}
                 onClick={() => {
                   setStatusFilter((prev) => {
@@ -2157,7 +1905,7 @@ export function CalendarPreview({
                   });
                 }}
                 className={cn(
-                  "text-[11px] px-2 py-1 rounded-md border font-medium transition-all",
+                  "min-h-11 text-sm px-2 py-1 rounded-md border font-medium transition-all",
                   active
                     ? "border-mystic/40 bg-mystic/15 text-foreground"
                     : "border-border bg-muted/20 text-muted-foreground hover:border-gold/40",
@@ -2191,7 +1939,7 @@ export function CalendarPreview({
             type="time"
             value={timeFrom}
             onChange={(e) => setTimeFrom(e.target.value)}
-            className="h-7 rounded-md border border-gold/20 bg-background/60 px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-gold/40"
+            className="min-h-11 min-w-0 max-w-full rounded-md border border-gold/20 bg-background/60 px-2 text-base text-foreground focus:outline-none focus:ring-1 focus:ring-gold/40"
             aria-label="시간대 시작"
           />
           <span className="text-xs text-muted-foreground">~</span>
@@ -2199,7 +1947,7 @@ export function CalendarPreview({
             type="time"
             value={timeTo}
             onChange={(e) => setTimeTo(e.target.value)}
-            className="h-7 rounded-md border border-gold/20 bg-background/60 px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-gold/40"
+            className="min-h-11 min-w-0 max-w-full rounded-md border border-gold/20 bg-background/60 px-2 text-base text-foreground focus:outline-none focus:ring-1 focus:ring-gold/40"
             aria-label="시간대 끝"
           />
           {(timeFrom || timeTo) && (
@@ -2277,8 +2025,9 @@ export function CalendarPreview({
                     type="text"
                     value={depositorSearch}
                     onChange={(e) => setDepositorSearch(e.target.value)}
+                    aria-label="예약자 이름 검색"
                     placeholder="예약자 이름 검색"
-                    className="h-8 w-40 rounded-md border border-gold/20 bg-background/60 pl-7 pr-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-gold/40"
+                    className="min-h-11 w-44 max-w-full rounded-md border border-gold/20 bg-background/60 pl-7 pr-2 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-gold/40"
                   />
                 </div>
               )}
@@ -2291,7 +2040,15 @@ export function CalendarPreview({
               </p>
             ) : preview.error ? (
               <p role="alert" className="text-sm text-destructive">
-                {preview.error}
+                {preview.error}{" "}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setScheduleRevision((v) => v + 1)}
+                >
+                  예약 현황 다시 불러오기
+                </Button>
               </p>
             ) : slotsForSelected.length === 0 ? (
               <>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import {
   installRouteHarness,
   makeAuthModule,
@@ -51,6 +51,72 @@ describe("/admin route module", () => {
     expect(screen.getByText("50,000원")).toBeVisible();
     expect(screen.queryByText(/모의예약숨김/)).not.toBeInTheDocument();
     expect(screen.queryByText(/테스트예약숨김/)).not.toBeInTheDocument();
+  });
+  it("requires a booking-specific confirmation in both lists and restores keyboard focus on dismissal", async () => {
+    const row = {
+      id: "10000000-0000-4000-8000-000000000002",
+      user_id: "user-1",
+      booking_date: "2026-05-01",
+      booking_time: "14:00",
+      price: 50000,
+      party_size: 1,
+      duration_min: 30,
+      status: "confirmed",
+      paid_at: "2026-04-30T08:00:00Z",
+      depositor_name: "송금인",
+      tarotists: { name: "다온", title: "타로 마스터" },
+    };
+    const supabase = makeSupabaseClient({
+      user_roles: { single: { role: "admin" } },
+      profiles: { list: [{ user_id: row.user_id, display_name: "테스트 고객" }] },
+      bookings: {
+        list: [
+          row,
+          { ...row, id: "closed", status: "cancelled" },
+          { ...row, id: "done", status: "completed" },
+        ],
+        single: { id: row.id, status: "pending_payment", paid_at: null },
+      },
+    });
+    const rpc = vi
+      .spyOn(supabase, "rpc")
+      .mockResolvedValue({ data: [{ id: row.id }], error: null });
+    installRouteHarness({ reset: true, auth: { user: { id: "admin-1" } }, supabase });
+    const { AdminPage } = await import("./admin");
+    render(<AdminPage />);
+    const tabs = within(await screen.findByRole("tablist", { name: "예약 관리 및 계좌 설정" }));
+    const menu = within(screen.getByRole("navigation", { name: "관리자 메뉴" }));
+    fireEvent.click(menu.getByText("상담사 관리"));
+    expect(menu.getByText("입점 심사")).toBeVisible();
+
+    fireEvent.mouseDown(tabs.getByRole("tab", { name: /전체 예약/ }), { button: 0 });
+    const cancel = await screen.findByRole("button", { name: "예약 취소" });
+    expect(screen.getAllByText("변경 불가")).toHaveLength(2);
+    expect(screen.getByRole("textbox", { name: "검색" })).toBeInTheDocument();
+    rpc.mockClear();
+    fireEvent.click(cancel);
+    const dialog = screen.getByRole("alertdialog", { name: "예약을 취소할까요?" });
+    expect(dialog).toHaveTextContent("테스트 고객");
+    expect(dialog).toHaveTextContent("송금인");
+    expect(dialog).toHaveTextContent("50,000원");
+    expect(dialog).toHaveTextContent("2026-05-01 14:00");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    expect(rpc).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(tabs.getByRole("tab", { name: /입금 보고/ }), { button: 0 });
+    fireEvent.click(await screen.findByRole("button", { name: "입금 대기로 변경" }));
+    const revert = screen.getByRole("alertdialog");
+    expect(revert).toHaveTextContent("입금 보고 시각이 삭제");
+    expect(rpc).not.toHaveBeenCalled();
+    fireEvent.click(within(revert).getByRole("button", { name: "입금 대기로 변경" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("set_booking_payment_status", {
+      _booking_id: row.id,
+      _status: "unpaid",
+    });
+    await waitFor(() => expect(tabs.getByRole("tab", { name: /입금 보고/ })).toHaveFocus());
   });
   it("compiles and renders the AdminPage component", async () => {
     installRouteHarness({ reset: true, auth: { user: null }, supabase: makeSupabaseClient() });

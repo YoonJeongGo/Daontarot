@@ -111,6 +111,73 @@ const ALL_BOOKING_STATUSES: BookingStatus[] = [
   "cancelled",
 ];
 
+const adminSections = [
+  {
+    label: "예약·고객 지원",
+    links: [
+      ["/admin/customers", "예약자 관리"],
+      ["/admin/settlements", "명세 검토"],
+      ["/admin/support", "고객 문의 관리"],
+      ["/admin/support-content", "FAQ·공지·정책 관리"],
+      ["/admin/account-requests", "회원 탈퇴 신청 검토"],
+      ["/admin/inquiry-reports", "일반 문의 신고 관리"],
+    ],
+  },
+  {
+    label: "상담사 관리",
+    links: [
+      ["/admin/onboarding", "입점 심사"],
+      ["/admin/publication", "상담사 공개"],
+      ["/counselor-profile", "상담사 소개 관리"],
+      ["/counselor-alerts", "휴가·알림 관리"],
+      ["/counselor-trial-deals", "시험 특가 관리"],
+      ["/admin/counselor-coupons", "상담사 쿠폰 관리"],
+    ],
+  },
+  {
+    label: "혜택·이벤트",
+    links: [
+      ["/admin/benefits", "혜택 관리"],
+      ["/admin/benefit-gifts", "선물 이력"],
+      ["/admin/events", "이벤트 관리"],
+      ["/admin/event-invites", "초대 참여 관리"],
+    ],
+  },
+  {
+    label: "콘텐츠·커뮤니티",
+    links: [
+      ["/admin/content", "놀이터 관리"],
+      ["/admin/videos", "영상 관리"],
+      ["/admin/question-requests", "질문 의뢰 관리"],
+      ["/admin/community", "커뮤니티 관리"],
+      ["/admin/questions", "Q&A 관리"],
+      ["/admin/intent-moderation", "전망·소원 관리"],
+      ["/admin/news", "소식 신고 관리"],
+      ["/admin/link-reports", "링크 신고 관리"],
+    ],
+  },
+] as const;
+
+const bookingActions = {
+  confirm: {
+    label: "예약 확정",
+    title: "예약을 확정할까요?",
+    description: "실제 입금 내역을 확인해 주세요. 예약자에게 확정 상태로 표시됩니다.",
+  },
+  unpay: {
+    label: "입금 대기로 변경",
+    title: "입금 대기로 되돌릴까요?",
+    description:
+      "예약 확정이 해제되고 입금 보고 시각이 삭제됩니다. 실제 입금 내역을 먼저 확인해 주세요.",
+  },
+  cancel: {
+    label: "예약 취소",
+    title: "예약을 취소할까요?",
+    description:
+      "예약이 취소됩니다. 실제 환불은 자동으로 진행되지 않으니 환불 대상과 지급 방법을 확인해 주세요.",
+  },
+} as const;
+
 export function AdminRouteLayout() {
   const nested = useRouterState({
     select: (state) => state.location.pathname.replace(/\/+$/, "").startsWith("/admin/"),
@@ -179,9 +246,11 @@ function AdminAccountPage() {
   const [loading, setLoading] = useState(true);
   const [actingId, setActingId] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<{
-    id: string;
-    type: "confirm" | "cancel";
+    booking: AdminBooking;
+    type: keyof typeof bookingActions;
   } | null>(null);
+  const actionTrigger = useRef<HTMLButtonElement | null>(null);
+  const bookingTabs = useRef<HTMLDivElement>(null);
 
   const [settings, setSettings] = useState<Settings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -404,7 +473,6 @@ function AdminAccountPage() {
       setActingId(null);
     }
   };
-  const confirmPaid = (id: string) => changePaymentState(id, "paid");
 
   const cancelBooking = async (id: string) => {
     if (!user) return;
@@ -422,15 +490,6 @@ function AdminAccountPage() {
     } finally {
       setActingId(null);
     }
-  };
-
-  // 입금 보고 목록에서 상태를 직접 변경 (확정/대기/취소)
-  const changeStatus = async (id: string, next: BookingStatus) => {
-    const current = bookings.find((b) => b.id === id);
-    if (!current || current.status === next) return;
-    if (next === "cancelled") await cancelBooking(id);
-    else if (next === "confirmed") await changePaymentState(id, "paid");
-    else if (next === "pending_payment") await changePaymentState(id, "unpaid");
   };
 
   // 사용자가 보낸 예약 변경 요청을 승인합니다.
@@ -680,6 +739,8 @@ function AdminAccountPage() {
           label: "확정",
           className: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
         };
+      case "completed":
+        return { label: "완료", className: "bg-muted/40 text-muted-foreground border-border" };
       case "cancelled":
         return {
           label: "취소",
@@ -690,13 +751,44 @@ function AdminAccountPage() {
     }
   };
 
-  const renderCard = (b: AdminBooking, showActions: boolean) => {
-    const canConfirm = b.status !== "confirmed" && b.status !== "completed";
-    const canCancel = b.status !== "cancelled";
+  const renderActions = (booking: AdminBooking) => {
+    if (booking.status !== "pending_payment" && booking.status !== "confirmed") {
+      return <span className="text-sm text-muted-foreground">변경 불가</span>;
+    }
+    const paymentAction = booking.status === "pending_payment" ? "confirm" : "unpay";
+    return (
+      <div
+        role="group"
+        aria-label={`${booking.profiles?.display_name ?? "예약자"} ${booking.booking_date} ${booking.booking_time.slice(0, 5)} 예약 작업`}
+        className="flex flex-wrap items-center justify-end gap-1.5"
+      >
+        {([paymentAction, "cancel"] as const).map((type) => (
+          <Button
+            key={type}
+            size="sm"
+            variant={type === "confirm" ? "gold" : type === "cancel" ? "ghost" : "outline"}
+            className={type === "cancel" ? "text-destructive hover:text-destructive" : undefined}
+            disabled={actingId !== null}
+            aria-haspopup="dialog"
+            onClick={(e) => {
+              actionTrigger.current = e.currentTarget;
+              setPendingAction({ booking, type });
+            }}
+          >
+            {type === "confirm" && <CheckCircle2 />}
+            {type === "cancel" && <XCircle />}
+            {bookingActions[type].label}
+          </Button>
+        ))}
+      </div>
+    );
+  };
+
+  const renderCard = (b: AdminBooking) => {
     return (
       <div key={b.id} className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5">
         <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div className="flex-1 min-w-0">
+          <div className="min-w-0 grow basis-60 [overflow-wrap:anywhere]">
             <p className="font-display text-lg font-semibold mb-2">
               {b.tarotists?.name} ({b.tarotists?.title})
             </p>
@@ -722,43 +814,12 @@ function AdminAccountPage() {
               </span>
             </div>
           </div>
-          <div className="text-right">
+          <div className="ml-auto min-w-0 max-w-full text-right">
             <p className="font-display text-xl font-semibold text-gold">
               {b.price.toLocaleString()}원
             </p>
-            {showActions && (
-              <div className="flex gap-2 mt-3">
-                {canConfirm && (
-                  <Button
-                    variant="gold"
-                    size="sm"
-                    onClick={() => setPendingAction({ id: b.id, type: "confirm" })}
-                    disabled={actingId === b.id}
-                    aria-label="예약 확정"
-                  >
-                    {actingId === b.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    )}
-                    {b.status === "pending_payment" ? "입금 확인 · 확정" : "확정"}
-                  </Button>
-                )}
-                {canCancel && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setPendingAction({ id: b.id, type: "cancel" })}
-                    disabled={actingId === b.id}
-                    className="text-destructive hover:text-destructive"
-                    aria-label="예약 거절"
-                  >
-                    <XCircle className="h-3.5 w-3.5" />
-                    거절
-                  </Button>
-                )}
-              </div>
-            )}
+            <p className="mb-2 mt-1 text-sm">{statusLabel(b.status).label}</p>
+            {renderActions(b)}
           </div>
         </div>
       </div>
@@ -775,89 +836,46 @@ function AdminAccountPage() {
           <ShieldCheck className="h-7 w-7 text-gold" />
           <h1 className="font-display text-3xl font-semibold">관리자</h1>
           {userId && <ReviewShortcut actor={userId} />}
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/content">놀이터 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/benefits">혜택 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/benefit-gifts">선물 이력</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/videos">영상 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/events">이벤트 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/event-invites">초대 참여 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/counselor-coupons">상담사 쿠폰 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/counselor-alerts">휴가·알림 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/counselor-trial-deals">시험 특가 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/settlements">명세 검토</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/question-requests">질문 의뢰 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/publication">상담사 공개</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/community">커뮤니티 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/questions">Q&A 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/intent-moderation">전망·소원 관리</Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/admin/link-reports">링크 신고 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" className="ml-auto" asChild>
-            <Link to="/admin/customers">예약자 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/support">고객 문의 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/support-content">FAQ·공지·정책 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/account-requests">회원 탈퇴 신청 검토</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/onboarding">입점 심사</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/news">소식 신고 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/admin/inquiry-reports">일반 문의 신고 관리</Link>
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to="/counselor-profile">상담사 소개 관리</Link>
-          </Button>
         </div>
+        <nav
+          aria-label="관리자 메뉴"
+          className="mb-6 grid items-start gap-2 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          {adminSections.map(({ label, links }) => (
+            <details key={label} className="rounded-xl border border-gold/20 bg-card/40">
+              <summary className="min-h-11 cursor-pointer rounded-xl px-3 py-3 text-sm font-semibold focus-visible:outline-ring">
+                {label}
+              </summary>
+              <ul className="space-y-1 border-t p-2">
+                {links.map(([to, text]) => (
+                  <li key={to}>
+                    <Button variant="ghost" className="w-full justify-start text-left" asChild>
+                      <Link to={to}>{text}</Link>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ))}
+        </nav>
 
         <WebhookFailuresCard />
         <div className="my-5 space-y-3">
-          <Button variant="outline" onClick={() => setShowPaymentSandbox((v) => !v)}>
+          <Button
+            variant="outline"
+            aria-expanded={showPaymentSandbox}
+            onClick={() => setShowPaymentSandbox((v) => !v)}
+          >
             격리 결제 테스트 {showPaymentSandbox ? "닫기" : "열기"}
           </Button>
           {showPaymentSandbox && <PaymentSandboxPanel admin />}
         </div>
         <div className="my-5 space-y-3">
-          <Button variant="outline" onClick={() => setShowPolicyActions((v) => !v)}>
+          <Button
+            variant="outline"
+            aria-expanded={showPolicyActions}
+            onClick={() => setShowPolicyActions((v) => !v)}
+          >
             차액·예외 취소·후기 검토 {showPolicyActions ? "닫기" : "열기"}
           </Button>
           {showPolicyActions && (
@@ -872,7 +890,11 @@ function AdminAccountPage() {
         </div>
 
         <Tabs defaultValue="pending" className="w-full">
-          <TabsList className="bg-card/40 border border-gold/20 h-11 p-1 mb-6">
+          <TabsList
+            ref={bookingTabs}
+            aria-label="예약 관리 및 계좌 설정"
+            className="mb-6 flex h-auto w-full flex-wrap justify-start gap-1 border border-gold/20 bg-card/40 p-1 [&>button]:min-h-11 [&>button]:flex-auto [&>button]:whitespace-normal"
+          >
             <TabsTrigger
               value="all"
               className="data-[state=active]:bg-gold/15 data-[state=active]:text-gold px-4"
@@ -928,11 +950,14 @@ function AdminAccountPage() {
                 <div className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-4 space-y-3">
                   <div className="flex flex-wrap items-end gap-3">
                     {/* 검색 */}
-                    <div className="flex-1 min-w-[220px]">
-                      <Label className="text-xs text-muted-foreground">검색</Label>
+                    <div className="min-w-0 basis-[220px] grow">
+                      <Label htmlFor="admin-all-search" className="text-xs text-muted-foreground">
+                        검색
+                      </Label>
                       <div className="relative mt-1.5">
                         <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
+                          id="admin-all-search"
                           value={allSearch}
                           onChange={(e) => setAllSearch(e.target.value)}
                           placeholder="예약자명, 입금자명, 메모, 선생님"
@@ -942,10 +967,13 @@ function AdminAccountPage() {
                     </div>
                     {/* 예약일 시작 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">예약 시작일</Label>
+                      <Label htmlFor="admin-all-from" className="text-xs text-muted-foreground">
+                        예약 시작일
+                      </Label>
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button
+                            id="admin-all-from"
                             variant="outline"
                             className={cn(
                               "mt-1.5 w-[160px] justify-start font-normal",
@@ -969,10 +997,13 @@ function AdminAccountPage() {
                     </div>
                     {/* 예약일 종료 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">예약 종료일</Label>
+                      <Label htmlFor="admin-all-to" className="text-xs text-muted-foreground">
+                        예약 종료일
+                      </Label>
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button
+                            id="admin-all-to"
                             variant="outline"
                             className={cn(
                               "mt-1.5 w-[160px] justify-start font-normal",
@@ -996,9 +1027,11 @@ function AdminAccountPage() {
                     </div>
                     {/* 타로 선생님 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">타로 선생님</Label>
+                      <Label htmlFor="admin-all-tarotist" className="text-xs text-muted-foreground">
+                        타로 선생님
+                      </Label>
                       <Select value={allTarotist} onValueChange={setAllTarotist}>
-                        <SelectTrigger className="mt-1.5 w-[160px]">
+                        <SelectTrigger id="admin-all-tarotist" className="mt-1.5 w-[160px]">
                           <SelectValue placeholder="전체" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1013,9 +1046,11 @@ function AdminAccountPage() {
                     </div>
                     {/* 상태 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">상태</Label>
+                      <Label htmlFor="admin-all-status" className="text-xs text-muted-foreground">
+                        상태
+                      </Label>
                       <Select value={allStatus} onValueChange={setAllStatus}>
-                        <SelectTrigger className="mt-1.5 w-[140px]">
+                        <SelectTrigger id="admin-all-status" className="mt-1.5 w-[140px]">
                           <SelectValue placeholder="전체" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1087,28 +1122,7 @@ function AdminAccountPage() {
                                   </Badge>
                                 </TableCell>
                                 <TableCell className="text-right whitespace-nowrap">
-                                  <div className="flex justify-end items-center gap-1.5">
-                                    <Select
-                                      value={b.status}
-                                      onValueChange={(v) => changeStatus(b.id, v as BookingStatus)}
-                                      disabled={actingId === b.id}
-                                    >
-                                      <SelectTrigger
-                                        className="w-[130px] h-8 text-xs"
-                                        data-testid={`all-status-${b.id}`}
-                                      >
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        <SelectItem value="pending_payment">입금 대기</SelectItem>
-                                        <SelectItem value="confirmed">확정</SelectItem>
-                                        <SelectItem value="cancelled">취소</SelectItem>
-                                      </SelectContent>
-                                    </Select>
-                                    {actingId === b.id && (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-gold" />
-                                    )}
-                                  </div>
+                                  {renderActions(b)}
                                 </TableCell>
                               </TableRow>
                             );
@@ -1132,7 +1146,7 @@ function AdminAccountPage() {
                 입금 대기 중인 예약이 없습니다.
               </p>
             ) : (
-              pending.map((b) => renderCard(b, true))
+              pending.map((b) => renderCard(b))
             )}
           </TabsContent>
 
@@ -1151,11 +1165,17 @@ function AdminAccountPage() {
                 <div className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-4 space-y-3">
                   <div className="flex flex-wrap items-end gap-3">
                     {/* 검색 */}
-                    <div className="flex-1 min-w-[220px]">
-                      <Label className="text-xs text-muted-foreground">검색</Label>
+                    <div className="min-w-0 basis-[220px] grow">
+                      <Label
+                        htmlFor="admin-report-search"
+                        className="text-xs text-muted-foreground"
+                      >
+                        검색
+                      </Label>
                       <div className="relative mt-1.5">
                         <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
+                          id="admin-report-search"
                           value={reportSearch}
                           onChange={(e) => setReportSearch(e.target.value)}
                           placeholder="예약자명, 입금자명, 메모"
@@ -1166,10 +1186,13 @@ function AdminAccountPage() {
 
                     {/* 시작일 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">보고 시작일</Label>
+                      <Label htmlFor="admin-report-from" className="text-xs text-muted-foreground">
+                        보고 시작일
+                      </Label>
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button
+                            id="admin-report-from"
                             variant="outline"
                             className={cn(
                               "mt-1.5 w-[160px] justify-start font-normal",
@@ -1194,10 +1217,13 @@ function AdminAccountPage() {
 
                     {/* 종료일 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">보고 종료일</Label>
+                      <Label htmlFor="admin-report-to" className="text-xs text-muted-foreground">
+                        보고 종료일
+                      </Label>
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button
+                            id="admin-report-to"
                             variant="outline"
                             className={cn(
                               "mt-1.5 w-[160px] justify-start font-normal",
@@ -1222,9 +1248,14 @@ function AdminAccountPage() {
 
                     {/* 타로 선생님 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">타로 선생님</Label>
+                      <Label
+                        htmlFor="admin-report-tarotist"
+                        className="text-xs text-muted-foreground"
+                      >
+                        타로 선생님
+                      </Label>
                       <Select value={reportTarotist} onValueChange={setReportTarotist}>
-                        <SelectTrigger className="mt-1.5 w-[160px]">
+                        <SelectTrigger id="admin-report-tarotist" className="mt-1.5 w-[160px]">
                           <SelectValue placeholder="전체" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1240,10 +1271,13 @@ function AdminAccountPage() {
 
                     {/* 예약일 시작 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">예약 시작일</Label>
+                      <Label htmlFor="admin-booking-from" className="text-xs text-muted-foreground">
+                        예약 시작일
+                      </Label>
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button
+                            id="admin-booking-from"
                             variant="outline"
                             className={cn(
                               "mt-1.5 w-[160px] justify-start font-normal",
@@ -1268,10 +1302,13 @@ function AdminAccountPage() {
 
                     {/* 예약일 종료 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">예약 종료일</Label>
+                      <Label htmlFor="admin-booking-to" className="text-xs text-muted-foreground">
+                        예약 종료일
+                      </Label>
                       <Popover>
                         <PopoverTrigger asChild>
                           <Button
+                            id="admin-booking-to"
                             variant="outline"
                             className={cn(
                               "mt-1.5 w-[160px] justify-start font-normal",
@@ -1296,8 +1333,11 @@ function AdminAccountPage() {
 
                     {/* 예약 시간 범위 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">예약 시작시간</Label>
+                      <Label htmlFor="admin-time-from" className="text-xs text-muted-foreground">
+                        예약 시작시간
+                      </Label>
                       <Input
+                        id="admin-time-from"
                         type="time"
                         value={timeFrom}
                         onChange={(e) => setTimeFrom(e.target.value)}
@@ -1305,8 +1345,11 @@ function AdminAccountPage() {
                       />
                     </div>
                     <div>
-                      <Label className="text-xs text-muted-foreground">예약 종료시간</Label>
+                      <Label htmlFor="admin-time-to" className="text-xs text-muted-foreground">
+                        예약 종료시간
+                      </Label>
                       <Input
+                        id="admin-time-to"
                         type="time"
                         value={timeTo}
                         onChange={(e) => setTimeTo(e.target.value)}
@@ -1316,9 +1359,14 @@ function AdminAccountPage() {
 
                     {/* 상태 */}
                     <div>
-                      <Label className="text-xs text-muted-foreground">상태</Label>
+                      <Label
+                        htmlFor="admin-report-status"
+                        className="text-xs text-muted-foreground"
+                      >
+                        상태
+                      </Label>
                       <Select value={reportStatus} onValueChange={setReportStatus}>
-                        <SelectTrigger className="mt-1.5 w-[140px]">
+                        <SelectTrigger id="admin-report-status" className="mt-1.5 w-[140px]">
                           <SelectValue placeholder="전체" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1410,28 +1458,7 @@ function AdminAccountPage() {
                                   </Badge>
                                 </TableCell>
                                 <TableCell className="text-right whitespace-nowrap">
-                                  <div className="flex justify-end items-center gap-1.5">
-                                    <Select
-                                      value={b.status}
-                                      onValueChange={(v) => changeStatus(b.id, v as BookingStatus)}
-                                      disabled={actingId === b.id}
-                                    >
-                                      <SelectTrigger
-                                        className="w-[130px] h-8 text-xs"
-                                        data-testid={`report-status-${b.id}`}
-                                      >
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        <SelectItem value="pending_payment">입금 대기</SelectItem>
-                                        <SelectItem value="confirmed">확정</SelectItem>
-                                        <SelectItem value="cancelled">취소</SelectItem>
-                                      </SelectContent>
-                                    </Select>
-                                    {actingId === b.id && (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-gold" />
-                                    )}
-                                  </div>
+                                  {renderActions(b)}
                                 </TableCell>
                               </TableRow>
                             );
@@ -1449,7 +1476,7 @@ function AdminAccountPage() {
             {confirmed.length === 0 ? (
               <p className="text-muted-foreground text-center py-10">확정된 예약이 없습니다.</p>
             ) : (
-              confirmed.map((b) => renderCard(b, true))
+              confirmed.map((b) => renderCard(b))
             )}
           </TabsContent>
 
@@ -1457,7 +1484,7 @@ function AdminAccountPage() {
             {others.length === 0 ? (
               <p className="text-muted-foreground text-center py-10">기타 상태 예약이 없습니다.</p>
             ) : (
-              others.map((b) => renderCard(b, true))
+              others.map((b) => renderCard(b))
             )}
           </TabsContent>
 
@@ -1656,19 +1683,36 @@ function AdminAccountPage() {
           if (!open && !actingId) setPendingAction(null);
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {pendingAction?.type === "confirm" ? "예약을 확정할까요?" : "예약을 거절할까요?"}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {pendingAction?.type === "confirm"
-                ? "입금이 확인되었음을 전제로 예약을 확정 처리합니다. 이후 사용자에게 확정 상태로 표시됩니다."
-                : "예약이 취소(거절) 상태로 변경됩니다. 사용자는 예약이 진행되지 않음을 확인하게 됩니다."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
+        <AlertDialogContent
+          className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl [overflow-wrap:anywhere]"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const trigger = actionTrigger.current;
+            if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+            else bookingTabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+          }}
+        >
+          {pendingAction && (
+            <AlertDialogHeader>
+              <AlertDialogTitle>{bookingActions[pendingAction.type].title}</AlertDialogTitle>
+              <AlertDialogDescription className="space-y-2">
+                <span className="block rounded-lg bg-muted p-3 text-foreground">
+                  예약자 {pendingAction.booking.profiles?.display_name ?? "미입력"} · 입금자{" "}
+                  {pendingAction.booking.depositor_name || "미입력"}
+                  <br />
+                  {pendingAction.booking.tarotists?.name ?? "상담사 미입력"} ·{" "}
+                  {pendingAction.booking.booking_date}{" "}
+                  {pendingAction.booking.booking_time.slice(0, 5)}
+                  <br />
+                  {pendingAction.booking.price.toLocaleString("ko-KR")}원 · 현재{" "}
+                  {statusLabel(pendingAction.booking.status).label}
+                </span>
+                <span className="block">{bookingActions[pendingAction.type].description}</span>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+          )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={actingId !== null}>취소</AlertDialogCancel>
+            <AlertDialogCancel disabled={actingId !== null}>돌아가기</AlertDialogCancel>
             <AlertDialogAction
               disabled={actingId !== null}
               aria-busy={actingId !== null}
@@ -1679,21 +1723,17 @@ function AdminAccountPage() {
               }
               onClick={async (e) => {
                 e.preventDefault();
-                if (!pendingAction) return;
-                const { id, type } = pendingAction;
-                if (type === "confirm") await confirmPaid(id);
-                else await cancelBooking(id);
+                if (!pendingAction || actingId) return;
+                const { booking, type } = pendingAction;
+                if (type === "cancel") await cancelBooking(booking.id);
+                else await changePaymentState(booking.id, type === "confirm" ? "paid" : "unpaid");
                 setPendingAction(null);
               }}
             >
               {actingId !== null && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
-              {pendingAction?.type === "confirm"
-                ? actingId !== null
-                  ? "확정 중…"
-                  : "확정"
-                : actingId !== null
-                  ? "거절 중…"
-                  : "거절"}
+              {actingId !== null
+                ? "처리 중…"
+                : pendingAction && bookingActions[pendingAction.type].label}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

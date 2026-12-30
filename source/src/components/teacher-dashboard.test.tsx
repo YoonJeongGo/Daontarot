@@ -197,6 +197,26 @@ describe("teacher dashboard", () => {
     );
   });
 
+  it("steps across year boundaries, returns to KST today and keeps the selected profile", async () => {
+    fx.day.mockResolvedValue([]);
+    render(<View />);
+    const date = await screen.findByLabelText("상담 날짜");
+    expect(screen.getByRole("button", { name: "오늘" })).toBeDisabled();
+    fireEvent.change(date, { target: { value: "2026-12-31" } });
+    fireEvent.click(screen.getByRole("button", { name: "다음 날" }));
+    expect(date).toHaveValue("2027-01-01");
+    await waitFor(() =>
+      expect(fx.day).toHaveBeenLastCalledWith({
+        data: { actorId: "a", counselorId: "p1", date: "2027-01-01" },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "전날" }));
+    expect(date).toHaveValue("2026-12-31");
+    fireEvent.click(screen.getByRole("button", { name: "오늘" }));
+    expect(date).toHaveValue("2026-12-24");
+    await screen.findByText("이 날짜에 예약된 상담이 없어요.");
+  });
+
   it("shows each booking mode and starts assigned inquiries only for eligible bookings", async () => {
     fx.open.mockImplementation(async ({ data }) => ({ ...data, roomId: "new-room" }));
     render(<View />);
