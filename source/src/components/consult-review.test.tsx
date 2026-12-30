@@ -203,9 +203,11 @@ it("keeps a personal block distinct from a platform action and validates the cho
   fireEvent.change(dialog.getByRole("spinbutton"), { target: { value: "31" } });
   fireEvent.change(dialog.getByRole("textbox"), { target: { value: "운영자 확인 후 정지" } });
   fireEvent.click(dialog.getByRole("checkbox"));
+  expect(dialog.getByRole("spinbutton")).toHaveAccessibleDescription(/1~30 사이의 정수/);
   expect(submit("기간 정지 확정")).toBeDisabled();
   fireEvent.change(dialog.getByRole("spinbutton"), { target: { value: "3" } });
   fireEvent.click(dialog.getByRole("checkbox"));
+  expect(dialog.getByRole("spinbutton")).toHaveAccessibleDescription(/3일 동안/);
   fireEvent.click(submit("기간 정지 확정"));
   await waitFor(() => expect(submit("정지 해제")).toBeInTheDocument());
   expect(rpc).toHaveBeenCalledWith(
@@ -218,4 +220,38 @@ it("keeps a personal block distinct from a platform action and validates the cho
       _action: "suspend",
     }),
   );
+});
+it("describes invalid reasons and reloads changed cases without repeating a decision", async () => {
+  rpc
+    .mockResolvedValueOnce(response([row]))
+    .mockResolvedValueOnce({ data: null, error: { message: "CHANGED" } })
+    .mockResolvedValueOnce(response([]));
+  render(<ConsultReview actor={actor} />);
+  fireEvent.click(await screen.findByRole("button", { name: "환불 없이 종료" }));
+  const modal = within(screen.getByRole("dialog", { name: "환불 없이 종료" }));
+  const note = modal.getByRole("textbox");
+  fireEvent.change(note, { target: { value: "가   나" } });
+  fireEvent.click(modal.getByRole("checkbox"));
+  expect(note).toHaveAttribute("aria-invalid", "true");
+  expect(note).toHaveAccessibleDescription(/공백이 아닌 글자 3자 이상/);
+  expect(submit("환불 없이 종료 확정")).toBeDisabled();
+  fireEvent.change(note, { target: { value: "환불 없이 검토 종료" } });
+  fireEvent.click(modal.getByRole("checkbox"));
+  fireEvent.click(submit("환불 없이 종료 확정"));
+  expect(await modal.findByRole("alert")).toHaveTextContent("처리 상태가 변경");
+  expect(modal.getByRole("checkbox")).not.toBeChecked();
+  expect(submit("환불 없이 종료 확정")).toBeDisabled();
+  fireEvent.click(submit("창 닫고 내역 새로고침"));
+  expect(await screen.findByText(/해당 상태의 상담이 없어요/)).toBeVisible();
+  expect(rpc.mock.calls.map(([, args]) => args._action)).toEqual(["list", "close", "list"]);
+});
+it("restores focus to the review button on keyboard cancellation without issuing a write", async () => {
+  rpc.mockResolvedValueOnce(response([row]));
+  render(<ConsultReview actor={actor} />);
+  const trigger = await screen.findByRole("button", { name: "전액 환불 승인" });
+  trigger.focus();
+  fireEvent.click(trigger);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(rpc).toHaveBeenCalledTimes(1);
 });

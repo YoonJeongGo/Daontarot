@@ -21,6 +21,7 @@ import { inquiryConnectionLabel, inquiryRows, inquiryShouldSend } from "@/lib/in
 import { inquiryPurposeLabels, inquiryStarters } from "@/lib/inquiry-purpose";
 import { safeActionError } from "@/lib/action-error";
 import { useInquiryTimeline } from "@/lib/use-inquiry-chat";
+import { ChatComposerGuide } from "./chat-composer-guide";
 import { InquiryInboxList } from "./inquiry-inbox";
 import { InquiryLinkedBookings } from "./inquiry-linked-bookings";
 import { InquiryPurposeStart, InquiryPurposePanel } from "./inquiry-purpose";
@@ -51,6 +52,7 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { CatalogFailure, catalogFieldClass } from "./catalog-ui";
+const INQUIRY_BODY_LIMIT = 4000;
 const knownSendErrors = new Set([
   "전송 실패",
   "현재 이용할 수 없는 상담사 또는 문의입니다.",
@@ -275,12 +277,12 @@ export function ConversationSession({
     setBody(example);
     input.current?.focus({ preventScroll: true });
   };
-  const submit = (event: FormEvent) => {
+  const tooLong = body.length > INQUIRY_BODY_LIMIT;
+  const canSubmit = !tooLong && !!body.trim() && !mutation.pending && !!timeline.room?.canSend;
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!body.trim() || mutation.pending || !timeline.room?.canSend) return;
-    restoreInput.current =
-      document.activeElement === input.current ||
-      document.activeElement?.getAttribute("data-testid") === "inquiry-send";
+    if (!canSubmit) return;
+    restoreInput.current = event.currentTarget.contains(document.activeElement);
     void mutation.run(
       `inquiry-message:${roomId}`,
       { body: body.trim() },
@@ -602,7 +604,10 @@ export function ConversationSession({
                 data-testid="inquiry-message-input"
                 className="max-h-[min(8rem,24dvh)] min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-border bg-secondary/60 px-3.5 py-2.5 text-base leading-6 focus-visible:outline-gold"
                 rows={1}
-                aria-describedby="inquiry-hint"
+                aria-describedby={
+                  mutation.error ? "inquiry-hint inquiry-send-error" : "inquiry-hint"
+                }
+                aria-invalid={tooLong}
                 autoComplete="off"
                 placeholder={
                   timeline.room.canSend
@@ -612,7 +617,6 @@ export function ConversationSession({
                     : "전송 제한 중"
                 }
                 value={body}
-                maxLength={4000}
                 disabled={mutation.pending || !timeline.room.canSend}
                 onChange={(event) => {
                   setBody(event.target.value);
@@ -627,7 +631,7 @@ export function ConversationSession({
                   )
                     return;
                   event.preventDefault();
-                  event.currentTarget.form?.requestSubmit();
+                  if (canSubmit) event.currentTarget.form?.requestSubmit();
                 }}
               />
               <Button
@@ -635,25 +639,17 @@ export function ConversationSession({
                 data-testid="inquiry-send"
                 className="max-w-[40%] rounded-2xl px-3"
                 variant="gold"
-                disabled={mutation.pending || !timeline.room.canSend || !body.trim()}
+                disabled={!canSubmit}
               >
                 {mutation.pending ? "보내는 중" : mutation.error ? "다시 보내기" : "보내기"}
               </Button>
             </div>
-            <div
-              className={
-                body.length >= 3600 ? "text-right text-xs text-muted-foreground" : "sr-only"
-              }
-            >
-              <span>{body.length} / 4,000</span>
-            </div>
-            <p
-              id="inquiry-hint"
-              className="hidden text-xs text-muted-foreground sm:pointer-fine:block"
-            >
-              Enter로 전송 · Shift + Enter로 줄바꿈 · 휴대폰은 보내기 버튼을 눌러주세요.
-            </p>
-            {mutation.error && <CatalogFailure message={sendErrorText(mutation.error)} />}
+            <ChatComposerGuide id="inquiry-hint" length={body.length} limit={INQUIRY_BODY_LIMIT} />
+            {mutation.error && (
+              <div id="inquiry-send-error">
+                <CatalogFailure message={sendErrorText(mutation.error)} />
+              </div>
+            )}
           </form>
         </div>
       )}

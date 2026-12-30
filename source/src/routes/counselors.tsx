@@ -75,7 +75,11 @@ export function CounselorsPage() {
       <main className="container mx-auto max-w-6xl flex-1 space-y-5 px-4 py-6">
         <div className="space-y-3">
           <h1 className="font-display text-3xl font-semibold">선생님 찾기</h1>
-          <Link to="/help" hash="counselor-screening" className="underline">
+          <Link
+            to="/help"
+            hash="counselor-screening"
+            className="inline-flex min-h-11 items-center underline"
+          >
             상담사 심사 기준 보기
           </Link>
         </div>
@@ -543,7 +547,7 @@ function CatalogSession({
         </section>
       )}
       <p className="text-sm text-muted-foreground">
-        <Link to="/" className="underline underline-offset-4">
+        <Link to="/" className="inline-flex min-h-11 items-center underline underline-offset-4">
           홈에서 HOT·TOP 선생님 보기
         </Link>
       </p>

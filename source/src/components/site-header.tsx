@@ -23,7 +23,7 @@ const mobileItems = [
   { to: "/instant", label: "실시간", icon: Radio },
   { to: "/consult", label: "예약 상담", icon: CalendarDays },
   { to: "/messages", label: "문의 채팅", icon: MessagesSquare },
-  { to: "/mypage", label: "마이", icon: UserRound },
+  { to: "/mypage", label: "내 예약", icon: CalendarCheck },
 ] as const;
 
 const teacherItems = [
@@ -79,9 +79,23 @@ export function SiteHeader({ teacherPage = false }: { teacherPage?: boolean } = 
 
   return (
     <>
+      <a
+        href="#site-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:font-medium focus:text-primary-foreground"
+        onClick={(event) => {
+          const main = document.querySelector("main");
+          if (!main) return;
+          event.preventDefault();
+          if (!main.hasAttribute("tabindex")) main.tabIndex = -1;
+          main.focus({ preventScroll: true });
+          main.scrollIntoView({ block: "start" });
+        }}
+      >
+        본문 바로가기
+      </a>
       <header
         data-testid="site-header"
-        className="sticky top-0 z-50 border-b border-gold/15 bg-background/70 pt-[env(safe-area-inset-top,0px)] backdrop-blur-xl"
+        className="sticky top-0 z-50 border-b border-gold/15 bg-background/95 pt-[env(safe-area-inset-top,0px)] backdrop-blur-xl"
       >
         <div className="container mx-auto flex min-h-16 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2">
           <Link to="/" className="group flex shrink-0 items-center gap-2 whitespace-nowrap">
@@ -140,14 +154,18 @@ export function SiteHeader({ teacherPage = false }: { teacherPage?: boolean } = 
             key={to}
             to={to}
             activeOptions={{ exact: to === "/", includeSearch: false }}
-            activeProps={{ className: "text-gold bg-gold/10", "aria-current": "page" }}
-            className="min-h-16 min-w-0 flex flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"
+            activeProps={{
+              className: "text-gold bg-gold/10 font-semibold border-t-2 border-gold",
+              "aria-current": "page",
+            }}
+            className="min-h-16 min-w-0 flex flex-col items-center justify-center gap-1 text-xs text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"
           >
             <Icon className="h-5 w-5" aria-hidden="true" />
             <span>{label}</span>
           </Link>
         ))}
       </nav>
+      <span id="site-content" aria-hidden="true" />
     </>
   );
 }

@@ -321,7 +321,7 @@ function LoginPage() {
 
           <p className="text-center text-xs text-muted-foreground mt-6 sm:mt-8">
             {publicLinks.terms ? (
-              <a href={publicLinks.terms} className="underline">
+              <a href={publicLinks.terms} className="inline-flex min-h-11 items-center underline">
                 이용약관 확인
               </a>
             ) : (
@@ -329,7 +329,7 @@ function LoginPage() {
             )}
             {" · "}
             {publicLinks.privacy ? (
-              <a href={publicLinks.privacy} className="underline">
+              <a href={publicLinks.privacy} className="inline-flex min-h-11 items-center underline">
                 개인정보처리방침 확인
               </a>
             ) : (
@@ -337,7 +337,10 @@ function LoginPage() {
             )}
           </p>
           <p className="text-center text-xs text-muted-foreground mt-2">
-            <Link to="/" className="hover:text-gold transition-colors">
+            <Link
+              to="/"
+              className="inline-flex min-h-11 items-center hover:text-gold transition-colors"
+            >
               ← 홈으로 돌아가기
             </Link>
           </p>

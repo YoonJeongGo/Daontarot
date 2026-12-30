@@ -59,15 +59,9 @@ const bookingSteps = [
 export function HomePage() {
   return (
     <div className="min-h-screen flex flex-col">
-      <a
-        href="#home-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:font-medium focus:text-primary-foreground focus:outline-2 focus:outline-offset-2 focus:outline-gold"
-      >
-        본문 바로가기
-      </a>
       <SiteHeader />
 
-      <main id="home-main" tabIndex={-1} className="scroll-mt-20">
+      <main id="home-main" tabIndex={-1} className="min-w-0">
         {/* Hero */}
         <section className="relative starfield overflow-hidden">
           <div className="absolute inset-0 bg-cosmic" />
@@ -87,9 +81,11 @@ export function HomePage() {
                   method="get"
                   role="search"
                   aria-label="상담사 검색"
-                  className="mb-6 space-y-2 text-left"
+                  className="mx-auto mb-5 max-w-md space-y-2 text-left md:mx-0"
                 >
-                  <Label htmlFor="home-counselor-search">상담사 이름·지역·고민 검색</Label>
+                  <Label className="block" htmlFor="home-counselor-search">
+                    상담사 이름·지역·고민 검색
+                  </Label>
                   <div className="flex gap-2">
                     <Input
                       id="home-counselor-search"
@@ -112,7 +108,7 @@ export function HomePage() {
                     size="xl"
                     asChild
                   >
-                    <Link to="/instant">
+                    <Link to="/instant" aria-describedby="instant-help">
                       <Radio />
                       실시간 상담
                     </Link>
@@ -123,28 +119,34 @@ export function HomePage() {
                     size="xl"
                     asChild
                   >
-                    <Link to="/consult">
+                    <Link to="/consult" aria-describedby="booking-help">
                       <Calendar />
                       예약 상담
                     </Link>
                   </Button>
                 </div>
                 <div className="mx-auto grid max-w-md grid-cols-2 gap-3 md:mx-0">
-                  <span className="mt-2 text-center text-xs text-muted-foreground">
-                    수락 후 입금 안내
+                  <span
+                    id="instant-help"
+                    className="mt-2 text-center text-xs text-muted-foreground"
+                  >
+                    선생님 수락 후 입금
                   </span>
-                  <span className="mt-2 text-center text-xs text-muted-foreground">
+                  <span
+                    id="booking-help"
+                    className="mt-2 text-center text-xs text-muted-foreground"
+                  >
                     날짜와 시간 선택
                   </span>
                   <Link
                     to="/messages"
-                    className="inline-flex min-h-11 items-center justify-center gap-1 text-sm text-gold"
+                    className="inline-flex min-h-11 items-center justify-center gap-1 text-sm text-gold hover:underline"
                   >
                     <MessagesSquare className="size-4" /> 문의 채팅
                   </Link>
                   <Link
                     to="/mypage"
-                    className="inline-flex min-h-11 items-center justify-center gap-1 text-sm text-gold"
+                    className="inline-flex min-h-11 items-center justify-center gap-1 text-sm text-gold hover:underline"
                   >
                     <CalendarCheck className="size-4" /> 내 예약 · 상담방
                   </Link>

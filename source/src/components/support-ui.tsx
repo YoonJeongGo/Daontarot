@@ -13,7 +13,10 @@ export function SupportFrame({ title, children }: { title: string; children: Rea
       <SiteHeader />
       <main className="container mx-auto max-w-4xl space-y-6 px-4 py-8">
         <h1 className="text-2xl font-bold">{title}</h1>
-        <nav aria-label="고객지원 메뉴" className="flex flex-wrap gap-4 text-sm underline">
+        <nav
+          aria-label="고객지원 메뉴"
+          className="flex flex-wrap gap-x-4 text-sm [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center [&_a:hover]:underline [&_a[aria-current=page]]:font-semibold [&_a[aria-current=page]]:text-gold [&_a[aria-current=page]]:underline"
+        >
           <Link to="/support">고객센터</Link>
           <Link to="/help">자주 묻는 질문</Link>
           <Link to="/notices">서비스 공지</Link>

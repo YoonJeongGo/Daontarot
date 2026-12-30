@@ -65,6 +65,36 @@ describe("주 예약 월별 날짜 탐색", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it("lets guests review the selection without collecting text that login would discard", async () => {
+    const { grid } = await openCalendar();
+    expect(screen.queryByLabelText("상담받고 싶은 내용")).toBeNull();
+    expect(screen.queryByLabelText("이름 (선택)")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "로그인 후 예약 접수하기" }),
+    ).toHaveAccessibleDescription(/로그인 후 선택한 조건/);
+    expect(day(grid, "2027-12-30")).toHaveAccessibleName("2027년 12월 30일 목요일");
+    expect(screen.getByTestId("slot-10:00")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "3 내용 확인" }));
+    expect(screen.getByRole("heading", { name: "3 예약 내용 확인" })).toHaveFocus();
+  });
+
+  it("attaches range feedback to both fields and removes the warning on reset", async () => {
+    await openCalendar();
+    const from = screen.getByLabelText("몇 시부터");
+    const to = screen.getByLabelText("몇 시까지");
+    fireEvent.change(from, { target: { value: "11:00" } });
+    fireEvent.change(to, { target: { value: "09:00" } });
+    for (const input of [from, to]) {
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input).toHaveAccessibleDescription(/예약 가능한 시간을 모두/);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "시간 필터 초기화" }));
+    expect(from).toHaveValue("");
+    expect(to).toHaveValue("");
+    expect(screen.queryByTestId("consult-time-range-invalid")).toBeNull();
+    expect(screen.queryByRole("button", { name: "로그인 후 예약 접수하기" })).toBeNull();
+  });
+
   it("keeps the chosen slot and party while browsing; resolves closed dates, a leap February and the newly selected day", async () => {
     const { grid, ranges } = await openCalendar();
     expect(within(grid).getAllByRole("button")).toHaveLength(7);

@@ -50,28 +50,35 @@ try {
       filter: (src) => !/^([.]env|[.]dev[.]vars|node_modules$)/.test(path.basename(src)),
     });
   fs.symlinkSync(path.join(root, "node_modules"), path.join(cwd, "node_modules"), "junction");
-  run(
-    "node_modules/vitest/vitest.mjs",
-    "run",
-    "--maxWorkers=1",
-    "src/test/db/paired-journeys.test.ts",
-    "src/test/db/retired-services.test.ts",
-    "src/components/teacher-journey.test.tsx",
-    "src/components/inquiry-journeys.test.tsx",
-    "src/components/room-call.test.tsx",
-  );
+  const uiOnly = process.argv.includes("--ui-only");
+  if (!uiOnly) {
+    run(
+      "node_modules/vitest/vitest.mjs",
+      "run",
+      "--maxWorkers=1",
+      "src/test/db/paired-journeys.test.ts",
+      "src/test/db/retired-services.test.ts",
+      "src/components/teacher-journey.test.tsx",
+      "src/components/inquiry-journeys.test.tsx",
+      "src/components/room-call.test.tsx",
+    );
+  }
   run("--max-old-space-size=4800", "node_modules/vite/bin/vite.js", "build");
-  run("scripts/qa/browser-matrix.mjs");
-  run("scripts/qa/paired-browser.mjs");
-  run("scripts/qa/pwa-check.mjs");
-  const result = ["paired", "teacher", "inquiry", "browser"].flatMap((k) =>
-    JSON.parse(fs.readFileSync(path.join(output, k + ".json"), "utf8")),
-  );
-  assert.equal(result.length, 1500);
-  assert.equal(new Set(result.map((x) => x.id)).size, 1500);
-  assert.equal(new Set(result.map((x) => x.scenario)).size, 1500);
-  assert.ok(result.every((x) => x.passed && x.expected && x.actual));
-  console.log("PASS 1500 / 1500", output);
+  if (uiOnly) {
+    run("scripts/qa/ui-check.mjs");
+  } else {
+    run("scripts/qa/browser-matrix.mjs");
+    run("scripts/qa/paired-browser.mjs");
+    run("scripts/qa/pwa-check.mjs");
+    const result = ["paired", "teacher", "inquiry", "browser"].flatMap((k) =>
+      JSON.parse(fs.readFileSync(path.join(output, k + ".json"), "utf8")),
+    );
+    assert.equal(result.length, 1500);
+    assert.equal(new Set(result.map((x) => x.id)).size, 1500);
+    assert.equal(new Set(result.map((x) => x.scenario)).size, 1500);
+    assert.ok(result.every((x) => x.passed && x.expected && x.actual));
+    console.log("PASS 1500 / 1500", output);
+  }
 } finally {
   const modules = path.join(cwd, "node_modules");
   if (fs.lstatSync(modules, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(modules);

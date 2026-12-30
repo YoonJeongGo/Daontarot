@@ -143,7 +143,7 @@ for (const [label, target] of [
       const nav = p.getByRole("navigation", { name: area });
       const item = link(
         nav,
-        cfg.width < 768 ? ({ "/instant": "실시간", "/mypage": "마이" }[target] ?? label) : label,
+        cfg.width < 768 ? ({ "/instant": "실시간", "/mypage": "내 예약" }[target] ?? label) : label,
       );
       const bounds = await item.boundingBox();
       assert.ok(

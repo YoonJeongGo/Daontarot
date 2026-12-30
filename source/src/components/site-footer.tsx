@@ -19,8 +19,8 @@ export function SiteFooter() {
           </div>
 
           <div className="@container min-w-0 flex-[2_1_22rem]">
-            <h4 className="font-display text-sm font-semibold text-gold mb-4">서비스</h4>
-            <ul className="grid gap-x-4 gap-y-3 text-sm text-muted-foreground @min-[18rem]:grid-cols-2">
+            <h2 className="font-display text-sm font-semibold text-gold mb-4">서비스</h2>
+            <ul className="grid gap-x-4 text-sm text-muted-foreground @min-[18rem]:grid-cols-2 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center">
               <li>
                 <Link to="/messages" className="hover:text-gold">
                   문의 채팅
@@ -53,7 +53,7 @@ export function SiteFooter() {
               </li>
               <li>
                 <Link to="/counselor-bookings" className="hover:text-gold">
-                  상담사 예약 관리
+                  담당 예약
                 </Link>
               </li>
               <li>
@@ -110,7 +110,7 @@ export function SiteFooter() {
               </li>
               <li>
                 <Link to="/pricing" className="hover:text-gold transition-colors">
-                  요금제
+                  상담 요금 안내
                 </Link>
               </li>
             </ul>
@@ -118,12 +118,12 @@ export function SiteFooter() {
 
           {(links.instagram || links.contact || links.channels?.length > 0) && (
             <div className="min-w-0 flex-[1_1_12rem]">
-              <h4 className="font-display text-sm font-semibold text-gold mb-4">공식 채널</h4>
+              <h2 className="font-display text-sm font-semibold text-gold mb-4">공식 채널</h2>
               <div className="flex flex-wrap gap-3 break-keep">
                 {links.instagram && (
                   <a
                     href={links.instagram}
-                    className="p-2 rounded-full border border-gold/30 text-muted-foreground hover:text-gold hover:border-gold transition-colors"
+                    className="grid size-11 place-items-center rounded-full border border-gold/30 text-muted-foreground hover:text-gold hover:border-gold transition-colors"
                     aria-label="Instagram"
                   >
                     <Instagram className="h-4 w-4" />
@@ -132,7 +132,7 @@ export function SiteFooter() {
                 {links.contact && (
                   <a
                     href={links.contact}
-                    className="p-2 rounded-full border border-gold/30 text-muted-foreground hover:text-gold hover:border-gold transition-colors"
+                    className="grid size-11 place-items-center rounded-full border border-gold/30 text-muted-foreground hover:text-gold hover:border-gold transition-colors"
                     aria-label="카카오톡"
                   >
                     <MessageCircle className="h-4 w-4" />

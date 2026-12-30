@@ -293,7 +293,7 @@ export function DiscoveryControls({
             <Link
               to="/login"
               search={{ redirectTo: discoveryLoginReturn(catalog, activeSearch) }}
-              className="text-sm underline"
+              className="inline-flex min-h-11 items-center text-sm underline"
             >
               로그인하면 선호를 저장할 수 있어요
             </Link>
@@ -344,7 +344,10 @@ export function DiscoveryControls({
         <p className="text-xs text-muted-foreground">
           선생님이 등록한 활동 지역을 기준으로 거리를 비교해요. 가까운 선생님도 방문 상담이
           가능한지는 따로 문의해 주세요. 지금 상담을 원하시면{" "}
-          <Link to="/instant" className="text-gold underline underline-offset-4">
+          <Link
+            to="/instant"
+            className="inline-flex min-h-11 items-center text-gold underline underline-offset-4"
+          >
             실시간 상담
           </Link>
           에서 신청 가능한 선생님을 확인해 주세요.

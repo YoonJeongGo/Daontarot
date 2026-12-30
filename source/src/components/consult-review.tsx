@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -81,11 +81,15 @@ function ConfirmAction({
   task,
   onCancel,
   onSaved,
+  onRefresh,
+  restoreFocus,
 }: {
   actor: string;
   task: Task;
   onCancel: () => void;
   onSaved: (message: string) => void;
+  onRefresh: () => void;
+  restoreFocus: () => void;
 }) {
   const [note, setNote] = useState(""),
     [days, setDays] = useState(""),
@@ -96,15 +100,16 @@ function ConfirmAction({
   const [nonce] = useState(() => crypto.randomUUID());
   const limit = task.kind === "miss" ? 500 : 300;
   const duration = task.action === "suspend";
-  const valid =
-    agreed &&
-    note.trim().length >= 5 &&
-    note.replace(/\s/g, "").length >= 3 &&
-    (!duration || (/^\d+$/.test(days) && Number(days) >= 1 && Number(days) <= 30));
+  const daysHint = useId();
+  const noteHint = useId();
+  const count = Array.from(note.trim()).length;
+  const noteValid = count >= 5 && count <= limit && Array.from(note.replace(/\s/g, "")).length >= 3;
+  const daysValid = !duration || (/^\d+$/.test(days) && Number(days) >= 1 && Number(days) <= 30);
+  const valid = agreed && noteValid && daysValid;
   let title: string, info: string, confirmation: string;
   if (task.kind === "miss") {
     const { row, action } = task;
-    title = decisions[action];
+    title = action === "close" && row.amount ? "환불 없이 종료" : decisions[action];
     info =
       row.counselorName +
       " 선생님 · " +
@@ -114,7 +119,8 @@ function ConfirmAction({
       " · " +
       stamp(row.occurredAt) +
       " · " +
-      money(row.amount);
+      money(row.amount) +
+      (row.bookingId ? " · 예약 " + suffix(row.bookingId) : "");
     confirmation =
       action === "approve_refund"
         ? "실제 입금 내역과 미진행 사유를 확인했습니다. 예약을 취소하고 전액을 송금 대기로 등록합니다. 돈은 자동으로 이체되지 않습니다."
@@ -162,6 +168,7 @@ function ConfirmAction({
         onSaved(task.subject.label + " · " + title + " 조치를 기록했어요.");
       }
     } catch (error) {
+      setAgreed(false);
       setProblem(moderationMessage(error));
       setBusy(false);
       sending.current = false;
@@ -174,7 +181,13 @@ function ConfirmAction({
         if (!open && !sending.current) onCancel();
       }}
     >
-      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl p-5">
+      <DialogContent
+        className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl p-5"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="break-words">{info}</DialogDescription>
@@ -186,6 +199,9 @@ function ConfirmAction({
               <Input
                 type="number"
                 inputMode="numeric"
+                required
+                aria-describedby={daysHint}
+                aria-invalid={!daysValid && (days !== "" || agreed)}
                 min={1}
                 max={30}
                 value={days}
@@ -197,23 +213,43 @@ function ConfirmAction({
               />
             </label>
           )}
+          {duration && (
+            <p
+              id={daysHint}
+              role="status"
+              className={daysValid ? hint : "text-sm text-destructive"}
+            >
+              {daysValid
+                ? `정지를 확정하면 오늘부터 ${Number(days)}일 동안 적용돼요.`
+                : (days !== "" || agreed) && "정지 기간을 1~30 사이의 정수로 입력해 주세요."}
+            </p>
+          )}
           <label className="block text-sm">
             {task.kind === "miss" ? "관리자 전용 처리 사유" : "당사자에게 전달할 사유"} (5~{limit}
             자)
             <Textarea
               className="mt-1 min-h-24"
+              required
+              aria-describedby={noteHint}
+              aria-invalid={!noteValid && (note !== "" || agreed)}
               maxLength={limit}
               value={note}
-              placeholder="개인정보와 계좌번호는 적지 마세요."
               onChange={(e) => {
                 setNote(e.target.value);
                 setAgreed(false);
               }}
             />
           </label>
+          <div id={noteHint} className={hint}>
+            <p>개인정보와 계좌번호는 적지 마세요.</p>
+            <p className={!noteValid && (note || agreed) ? "text-destructive" : undefined}>
+              {note.length}/{limit}자 · 앞뒤 공백을 뺀 5자 이상, 공백이 아닌 글자 3자 이상
+            </p>
+          </div>
           <label className="flex items-start gap-2 text-sm leading-relaxed">
             <input
               type="checkbox"
+              required
               checked={agreed}
               className="mt-1 size-4 shrink-0 accent-amber-500"
               onChange={(e) => setAgreed(e.target.checked)}
@@ -222,16 +258,25 @@ function ConfirmAction({
           </label>
         </fieldset>
         {problem && (
-          <p role="alert" className="text-sm text-destructive">
-            {problem}
-          </p>
+          <div className="space-y-2">
+            <p role="alert" className="text-sm text-destructive">
+              {problem}
+            </p>
+            <Button variant="outline" onClick={onRefresh} disabled={busy}>
+              <RefreshCw /> 창 닫고 내역 새로고침
+            </Button>
+          </div>
         )}
         <DialogFooter className="gap-2">
           <Button variant="outline" disabled={busy} onClick={onCancel}>
             돌아가기
           </Button>
           <Button
-            variant={duration ? "destructive" : "gold"}
+            variant={
+              duration || (task.kind === "miss" && task.action === "close" && !!task.row.amount)
+                ? "destructive"
+                : "gold"
+            }
             disabled={busy || !valid}
             onClick={() => void submit()}
           >
@@ -524,7 +569,7 @@ function SubjectView({
               </p>
             )}
           </section>
-          <Button variant="outline" onClick={() => setSchedule(!schedule)}>
+          <Button variant="outline" aria-expanded={schedule} onClick={() => setSchedule(!schedule)}>
             선생님 일정 {schedule ? "닫기" : "보기"}
           </Button>
           {schedule && <TarotistDateSchedule tarotistId={subject.id} />}
@@ -589,6 +634,12 @@ export function ConsultReview({ actor }: { actor: string }) {
   );
   const result = isCases ? reviews : people;
   const top = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  function ask(task: Task) {
+    opener.current =
+      document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    setTask(task);
+  }
   function focusTop() {
     top.current?.focus();
   }
@@ -598,6 +649,7 @@ export function ConsultReview({ actor }: { actor: string }) {
     focusTop();
   }
   function changeArea(a: typeof area) {
+    if (a === area) return;
     setArea(a);
     setMessage("");
     setOffset(0);
@@ -606,12 +658,12 @@ export function ConsultReview({ actor }: { actor: string }) {
     setGroup("teachers");
     setFilter("open");
   }
-  function onSaved(text: string) {
+  function refreshAfterDialog(text = "") {
+    opener.current = null;
     setMessage(text);
     setTask(null);
     refresh((n) => n + 1);
-    if (!current) setOffset(0);
-    focusTop();
+    if (text && !current) setOffset(0);
   }
   return (
     <div ref={top} tabIndex={-1} className="space-y-4 outline-none [overflow-wrap:anywhere]">
@@ -629,7 +681,11 @@ export function ConsultReview({ actor }: { actor: string }) {
           {trail.length > 1 ? "선생님 이력으로" : isCases ? "미응답·환불로" : "목록으로"} 돌아가기
         </Button>
       ) : (
-        <div className="grid grid-cols-3 gap-1 rounded-xl border border-gold/15 bg-card p-1">
+        <div
+          role="group"
+          aria-label="실시간 상담 관리 항목"
+          className="grid grid-cols-3 gap-1 rounded-xl border border-gold/15 bg-card p-1"
+        >
           {(["cases", "teachers", "customers"] as const).map((a, i) => (
             <Button
               key={a}
@@ -658,7 +714,7 @@ export function ConsultReview({ actor }: { actor: string }) {
           actor={actor}
           subject={current}
           revision={revision}
-          ask={setTask}
+          ask={ask}
           show={show}
         />
       ) : (
@@ -738,7 +794,7 @@ export function ConsultReview({ actor }: { actor: string }) {
             </p>
           )}
           {reviews.data?.items.map((row) => (
-            <CaseCard row={row} key={row.id} ask={setTask} show={show} />
+            <CaseCard row={row} key={row.id} ask={ask} show={show} />
           ))}
           {people.data?.items.map((row) => (
             <button
@@ -796,7 +852,17 @@ export function ConsultReview({ actor }: { actor: string }) {
         </>
       )}
       {task && (
-        <ConfirmAction actor={actor} task={task} onCancel={() => setTask(null)} onSaved={onSaved} />
+        <ConfirmAction
+          actor={actor}
+          task={task}
+          onCancel={() => setTask(null)}
+          onSaved={refreshAfterDialog}
+          onRefresh={() => refreshAfterDialog()}
+          restoreFocus={() => {
+            if (opener.current?.isConnected) opener.current.focus();
+            else focusTop();
+          }}
+        />
       )}
     </div>
   );

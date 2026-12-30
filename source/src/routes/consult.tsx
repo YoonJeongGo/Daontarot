@@ -111,16 +111,6 @@ type Availability = {
   slot_duration_min: number;
 };
 
-// 예약 상태 한글 라벨 (BLOCKING 표시용)
-const STATUS_LABEL: Record<string, string> = {
-  pending_payment: "입금대기",
-  confirmed: "확정",
-  completed: "완료",
-  cancelled: "취소",
-  refunded: "환불",
-};
-
-// 가용시간(HH:MM~HH:MM)과 슬롯 길이로 시간 슬롯 배열을 생성
 // Named export so tests (and any future programmatic mounts) don't have to
 // reach into TanStack's internal `Route.options.component` shape.
 export function ConsultPage(
@@ -562,13 +552,8 @@ function ConsultContent({
     };
   }, [selected, weeklyRetry]);
 
-  // 상담사가 바뀌거나 가용시간이 갱신되면, 이전 선택값이 새 상담사의
-  // 가용 요일/슬롯과 일치하는지 검증한다.
-  // - 날짜가 새 상담사의 휴무일이면 날짜·시간·필터 모두 초기화
-  // - 날짜는 유효하지만 시간이 새 상담사의 슬롯에 없으면, 같은 날의
-  //   가용 슬롯 중 이전 시간과 분 단위 차이가 가장 작은 슬롯으로 자동 대체
-  //   (동률이면 더 이른 시각을 우선)
-  // - 둘 다 유효하면 그대로 유지 (예: 양쪽 모두 수요일 13:00 가능)
+  // 휴무일은 초기화하되, 요청한 시각을 다른 시각으로 바꾸지 않는다.
+  // 선택한 시각이 운영 시간과 맞지 않으면 아래에서 직접 다시 선택하도록 안내한다.
   useEffect(() => {
     if (!selectedDate || weeklyStatus !== "ready" || dateSchedule.loading || dateSchedule.error)
       return;
@@ -586,36 +571,8 @@ function ConsultContent({
       setTimeTo("");
       return;
     }
-    if (selectedTime) {
-      const slotSet = new Set(effectiveSlots);
-      if (!slotSet.has(selectedTime)) {
-        const sortedSlots = Array.from(slotSet).sort();
-        if (sortedSlots.length === 0) {
-          setSelectedTime(null);
-          setTimeFrom("");
-          setTimeTo("");
-        } else {
-          const [ph, pm] = selectedTime.split(":").map(Number);
-          const prevMin = ph * 60 + pm;
-          let best = sortedSlots[0];
-          let bestDiff = Number.POSITIVE_INFINITY;
-          for (const s of sortedSlots) {
-            const [h, m] = s.split(":").map(Number);
-            const diff = Math.abs(h * 60 + m - prevMin);
-            if (diff < bestDiff) {
-              bestDiff = diff;
-              best = s;
-            }
-          }
-          setSelectedTime(best);
-          setTimeFrom("");
-          setTimeTo("");
-        }
-      }
-    }
   }, [
     selectedDate,
-    selectedTime,
     availability,
     weeklyStatus,
     dateSchedule.loading,
@@ -719,25 +676,11 @@ function ConsultContent({
     if (bookedTimes.includes(s)) return false;
     return true;
   });
+  const checkingSchedule = loadingSlots || loadingAvailability || dateSchedule.loading;
+  const scheduleError = slotError || weeklyStatus === "error" || !!dateSchedule.error;
+  const selectedSlotReady = !!selectedTime && availableSlots.includes(selectedTime);
+  const currentStep = !selectedTarotist ? 0 : !validParty || !selectedSlotReady ? 1 : 2;
   const hiddenBookedCount = visibleSlots.filter((s) => bookedTimes.includes(s)).length;
-  // 가용 슬롯 길이(분) — 운영시간 블록에서 가장 흔한 값을 노출.
-  const slotDurationMin = (() => {
-    if (availability.length === 0) return null;
-    const counts = new Map<number, number>();
-    for (const a of availability) {
-      counts.set(a.slot_duration_min, (counts.get(a.slot_duration_min) ?? 0) + 1);
-    }
-    let best = 0;
-    let bestN = -1;
-    for (const [k, v] of counts) {
-      if (v > bestN) {
-        bestN = v;
-        best = k;
-      }
-    }
-    return best || null;
-  })();
-
   // 날짜 변경 시 시간 필터/선택 시간 동기화 — 이전 날짜에 맞춰져 있던
   // timeFrom / timeTo 가 새 날짜에서 의도치 않게 모든 슬롯을 가려 버리는
   // 사고를 막는다.
@@ -796,7 +739,6 @@ function ConsultContent({
   const handleBooking = async () => {
     if (bookingInFlight.current || pendingAttempt) return;
     if (!user) {
-      toast.error("예약하려면 먼저 로그인해주세요");
       navigate({
         to: "/login",
         search: { redirectTo: returnTo },
@@ -872,19 +814,34 @@ function ConsultContent({
               </Link>
             )}
           </div>
-          <ol aria-label="예약 단계" className="flex flex-wrap gap-3 text-sm text-muted-foreground">
-            {["선생님 선택", "날짜·시간", "예약 접수"].map((step, i) => {
-              const current = !selectedTarotist ? 0 : !selectedDate || !selectedTime ? 1 : 2;
-              return (
-                <li
-                  key={step}
-                  aria-current={i === current ? "step" : undefined}
-                  className={i === current ? "font-semibold text-gold" : undefined}
+          <ol
+            aria-label="예약 단계"
+            className="grid grid-cols-3 gap-1 rounded-xl bg-card p-1 text-sm"
+          >
+            {[
+              { label: "선생님 선택", target: "consult-teacher", ready: true },
+              { label: "인원·시간", target: "consult-party-heading", ready: !!selectedTarotist },
+              {
+                label: "내용 확인",
+                target: "consult-details",
+                ready: !!selectedTime && !!selectedDate && !!selected,
+              },
+            ].map(({ label, target, ready }, i) => (
+              <li key={target} aria-current={currentStep === i ? "step" : undefined}>
+                <button
+                  type="button"
+                  className={`min-h-11 w-full rounded-lg px-1 text-xs sm:text-sm ${currentStep === i ? "bg-gold/15 font-semibold text-gold underline underline-offset-4" : "enabled:hover:bg-accent disabled:text-muted-foreground"}`}
+                  disabled={!ready || submitting || !!pendingAttempt}
+                  onClick={() => {
+                    const heading = document.getElementById(target);
+                    heading?.focus({ preventScroll: true });
+                    heading?.scrollIntoView?.({ block: "start" });
+                  }}
                 >
-                  {i + 1} {step}
-                </li>
-              );
-            })}
+                  {i + 1} {label}
+                </button>
+              </li>
+            ))}
           </ol>
         </div>
 
@@ -904,7 +861,11 @@ function ConsultContent({
               {tarotistAnnouncement}
             </div>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold flex items-center gap-2">
+              <h2
+                id="consult-teacher"
+                tabIndex={-1}
+                className="font-display text-xl font-semibold flex items-center gap-2"
+              >
                 <span className="w-7 h-7 rounded-full bg-gold-gradient text-gold-foreground text-sm flex items-center justify-center font-semibold">
                   1
                 </span>
@@ -993,8 +954,9 @@ function ConsultContent({
                         경력 {t.years}년
                       </span>
                     </div>
-                    <p className="text-sm text-gold font-medium">
+                    <p className="flex flex-wrap justify-between gap-1 text-sm text-gold font-medium">
                       {bookingOfferLabel(t.price_30min, t.booking_offer)}
+                      {selected === t.id && <span aria-hidden="true">✓ 선택됨</span>}
                     </p>
                   </button>
                 ))}
@@ -1004,7 +966,7 @@ function ConsultContent({
 
           {selectedTarotist && (
             <section className="mb-8 space-y-3" aria-labelledby="consult-party-heading">
-              <h2 id="consult-party-heading" className="text-xl font-semibold">
+              <h2 id="consult-party-heading" tabIndex={-1} className="text-xl font-semibold">
                 상담 인원
               </h2>
               <div className="flex flex-wrap gap-2" role="group" aria-label="상담 인원">
@@ -1077,7 +1039,7 @@ function ConsultContent({
                       setWeekOffset(consultPrefillWeekOffset(selectedDate ?? monthStart));
                       setMonthStart(null);
                     }}
-                    className="rounded-md border px-3 py-1.5 text-sm aria-pressed:border-gold aria-pressed:text-gold"
+                    className="min-h-11 rounded-md border px-3 py-1.5 text-sm aria-pressed:border-gold aria-pressed:text-gold"
                   >
                     주간
                   </button>
@@ -1093,7 +1055,7 @@ function ConsultContent({
                         setMonthStart(anchor.slice(0, 7) + "-01");
                       }
                     }}
-                    className="rounded-md border px-3 py-1.5 text-sm aria-pressed:border-gold aria-pressed:text-gold"
+                    className="min-h-11 rounded-md border px-3 py-1.5 text-sm aria-pressed:border-gold aria-pressed:text-gold"
                   >
                     월간
                   </button>
@@ -1102,18 +1064,20 @@ function ConsultContent({
                   <button
                     aria-label={monthStart ? "이전 달" : "이전 주"}
                     onClick={() => browseCalendar(-1)}
-                    className="p-2 rounded-lg hover:bg-accent/50 disabled:opacity-30"
+                    className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-accent/50 disabled:opacity-30"
                     disabled={monthStart ? monthStart <= currentMonthStart : weekOffset === 0}
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
                   <span aria-live="polite" className="text-sm font-medium text-gold">
-                    {monthStart ? format(days[0], "yyyy년 M월") : format(days[0], "M월")}
+                    {monthStart
+                      ? format(days[0], "yyyy년 M월")
+                      : `${format(days[0], "M월 d일")} – ${format(days[days.length - 1], "M월 d일")}`}
                   </span>
                   <button
                     aria-label={monthStart ? "다음 달" : "다음 주"}
                     onClick={() => browseCalendar(1)}
-                    className="p-2 rounded-lg hover:bg-accent/50"
+                    className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-accent/50"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>
@@ -1154,6 +1118,8 @@ function ConsultContent({
                       <button
                         key={key}
                         data-date={key}
+                        aria-label={`${format(d, "yyyy년 M월 d일")} ${dayNames[d.getDay()]}요일${noAvailability ? " 휴무" : ""}`}
+                        aria-current={key === todayKey ? "date" : undefined}
                         aria-pressed={isSelected}
                         onClick={() => {
                           if (disabled) return;
@@ -1183,6 +1149,11 @@ function ConsultContent({
                           {dayNames[d.getDay()]}
                         </span>
                         <span className="font-display text-lg font-semibold">{d.getDate()}</span>
+                        {isSelected && (
+                          <span aria-hidden="true" className="text-xs font-semibold">
+                            선택
+                          </span>
+                        )}
                         {noAvailability && (
                           <span className="mt-0.5 text-[9px] text-muted-foreground/70">휴무</span>
                         )}
@@ -1258,54 +1229,62 @@ function ConsultContent({
                         선택한 날짜는 휴무일입니다. 달력에서 다른 날짜를 선택해 주세요.
                       </p>
                     )}
-                    <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <span>일정 미리보기의 표시 상태:</span>
-                      {blockingList.length === 0 ? (
-                        <span>없음</span>
-                      ) : (
-                        blockingList.map((s) => (
-                          <span
-                            key={s}
-                            className="px-2 py-0.5 rounded-md border border-gold/30 bg-gold/10 text-gold font-medium"
-                          >
-                            {STATUS_LABEL[s] ?? s}
-                          </span>
-                        ))
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-end gap-3 mb-4">
-                      <div>
-                        <label className="block text-xs text-muted-foreground mb-1">
-                          예약 시작시간
+                    <p className="mb-2 text-sm" id="consult-filter-help">
+                      원하는 시작 시간대만 보기 (선택)
+                    </p>
+                    <div className="mb-4 flex flex-wrap items-end gap-2">
+                      <div className="min-w-0 flex-1 basis-28 sm:max-w-44">
+                        <label
+                          htmlFor="consult-time-from"
+                          className="block text-xs text-muted-foreground mb-1"
+                        >
+                          몇 시부터
                         </label>
                         <Input
                           type="time"
-                          aria-label="예약 시작시간"
+                          id="consult-time-from"
+                          aria-describedby={
+                            timeRangeInvalid
+                              ? "consult-filter-help consult-filter-error"
+                              : "consult-filter-help"
+                          }
+                          aria-invalid={timeRangeInvalid}
                           data-testid="consult-time-from"
                           value={timeFrom}
                           disabled={selectedDateIsDayOff}
                           onChange={(e) => {
                             setTimeFrom(e.target.value);
+                            if (selectedTime) retainSelection({ time: undefined });
                             setSelectedTime(null);
                           }}
-                          className="w-[130px] bg-input/50 border-gold/20"
+                          className="bg-input/50 border-gold/40 px-1 sm:px-3"
                         />
                       </div>
-                      <div>
-                        <label className="block text-xs text-muted-foreground mb-1">
-                          예약 종료시간
+                      <div className="min-w-0 flex-1 basis-28 sm:max-w-44">
+                        <label
+                          htmlFor="consult-time-to"
+                          className="block text-xs text-muted-foreground mb-1"
+                        >
+                          몇 시까지
                         </label>
                         <Input
                           type="time"
-                          aria-label="예약 종료시간"
+                          id="consult-time-to"
+                          aria-describedby={
+                            timeRangeInvalid
+                              ? "consult-filter-help consult-filter-error"
+                              : "consult-filter-help"
+                          }
+                          aria-invalid={timeRangeInvalid}
                           data-testid="consult-time-to"
                           value={timeTo}
                           disabled={selectedDateIsDayOff}
                           onChange={(e) => {
                             setTimeTo(e.target.value);
+                            if (selectedTime) retainSelection({ time: undefined });
                             setSelectedTime(null);
                           }}
-                          className="w-[130px] bg-input/50 border-gold/20"
+                          className="bg-input/50 border-gold/40 px-1 sm:px-3"
                         />
                       </div>
                       {(timeFrom || timeTo) && (
@@ -1325,11 +1304,13 @@ function ConsultContent({
                     </div>
                     {timeRangeInvalid && (
                       <p
+                        id="consult-filter-error"
                         data-testid="consult-time-range-invalid"
                         role="alert"
                         className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
                       >
-                        시작시간이 종료시간보다 늦습니다. 시간 범위를 다시 확인해 주세요.
+                        시작시간이 종료시간보다 늦습니다. 범위를 수정할 때까지 예약 가능한 시간을
+                        모두 보여 드려요.
                       </p>
                     )}
                     {slotError && (
@@ -1349,20 +1330,11 @@ function ConsultContent({
                       data-testid="consult-availability-rules"
                       className="mb-3 rounded-lg border border-gold/20 bg-secondary/20 px-3 py-2.5 text-xs text-muted-foreground"
                     >
-                      <p className="mb-1.5 font-medium text-foreground">예약 가능 조건</p>
+                      <p>
+                        상담은 {BOOKING_DURATION_MIN}분이에요. 지난 시간과 이미 예약된 시간은
+                        제외했어요.
+                      </p>
                       <ul className="space-y-1 list-disc list-inside">
-                        <li>
-                          상담은 30분이며, 시작 시간은{" "}
-                          <span className="text-gold font-medium">
-                            {slotDurationMin ? `${slotDurationMin}분` : "30분"}
-                          </span>{" "}
-                          단위로 시작합니다.
-                        </li>
-                        <li>운영시간 외 / 휴무 요일 / 지난 시간은 자동으로 제외됩니다.</li>
-                        <li>
-                          이미 예약된 시간({STATUS_LABEL[blockingList[0] ?? ""] ?? "입금대기"}{" "}
-                          포함)은 후보에서 숨겨집니다.
-                        </li>
                         {isToday && pastSlotsCount > 0 && (
                           <li data-testid="consult-past-slots-hidden">
                             오늘 기준으로{" "}
@@ -1379,7 +1351,18 @@ function ConsultContent({
                         )}
                       </ul>
                     </div>
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-2">
+                    <p className="mb-2 text-sm font-semibold" role="status">
+                      {format(new Date(selectedDate + "T12:00:00"), "yyyy년 M월 d일")} · 한국 시간
+                      {!loadingSlots &&
+                        !slotError &&
+                        availableSlots.length > 0 &&
+                        ` · ${availableSlots.length}개 가능`}
+                    </p>
+                    <div
+                      className="grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-2"
+                      role="group"
+                      aria-label="상담 시작 시간"
+                    >
                       {availableSlots.length === 0 && (
                         <p
                           data-testid="consult-no-slots"
@@ -1389,7 +1372,7 @@ function ConsultContent({
                           {loadingSlots
                             ? "예약된 시간을 확인하고 있습니다."
                             : slotError
-                              ? "점유 조회를 다시 확인한 뒤 예약 시간을 선택해주세요."
+                              ? "예약 가능 시간을 다시 확인해 주세요."
                               : availability.length === 0
                                 ? "해당 타로 선생님은 아직 가용시간이 등록되지 않았어요."
                                 : daySlots.length === 0
@@ -1402,18 +1385,21 @@ function ConsultContent({
                       {availableSlots.map((t) => (
                         <button
                           key={t}
+                          type="button"
+                          aria-pressed={selectedTime === t}
                           data-testid={`slot-${t}`}
                           onClick={() => {
                             setSelectedTime(t);
                             retainSelection({ time: t });
                           }}
                           disabled={loadingSlots || selectedDateIsDayOff}
-                          className={`py-2.5 rounded-lg border text-sm transition-all ${
+                          className={`min-h-11 py-2.5 rounded-lg border text-sm transition-all ${
                             selectedTime === t
                               ? "border-gold bg-gold/15 text-gold font-medium"
                               : "border-border bg-secondary/30 hover:border-gold/40"
                           }`}
                         >
+                          {selectedTime === t && <span aria-hidden="true">✓ </span>}
                           {t}
                         </button>
                       ))}
@@ -1425,9 +1411,13 @@ function ConsultContent({
           )}
 
           {/* Step 3: 정보 입력 */}
-          {selectedTime && (
+          {user && selected && selectedDate && selectedTime && (
             <section className="mb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-              <h2 className="font-display text-xl font-semibold mb-4 flex items-center gap-2">
+              <h2
+                id="consult-details"
+                tabIndex={-1}
+                className="font-display text-xl font-semibold mb-4 flex items-center gap-2"
+              >
                 <span className="w-7 h-7 rounded-full bg-gold-gradient text-gold-foreground text-sm flex items-center justify-center font-semibold">
                   3
                 </span>
@@ -1440,6 +1430,8 @@ function ConsultContent({
                   </label>
                   <Input
                     id="consult-name"
+                    autoComplete="name"
+                    aria-describedby="consult-name-hint"
                     value={name}
                     onChange={(e) => {
                       nameEdited.current = true;
@@ -1449,7 +1441,7 @@ function ConsultContent({
                     className="bg-input/50 border-gold/20"
                     maxLength={30}
                   />
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p id="consult-name-hint" className="mt-2 text-xs text-muted-foreground">
                     입력한 이름은 내 프로필에 저장되어 입금 안내에서 다시 확인할 수 있습니다.
                   </p>
                 </div>
@@ -1459,13 +1451,21 @@ function ConsultContent({
                   </label>
                   <Textarea
                     id="consult-memo"
+                    aria-describedby="consult-memo-hint"
                     value={memo}
                     onChange={(e) => setMemo(e.target.value)}
                     rows={4}
                     maxLength={1000}
                     placeholder="구체적인 상황을 알려주실수록 정확한 상담이 가능합니다."
-                    className="bg-input/50 border-gold/20 resize-none"
+                    className="bg-input/50 border-gold/20 resize-y"
                   />
+                  <p
+                    id="consult-memo-hint"
+                    className="mt-2 flex justify-between text-xs text-muted-foreground"
+                  >
+                    <span>선택 입력</span>
+                    <span>{memo.length} / 1,000자</span>
+                  </p>
                 </div>
               </div>
             </section>
@@ -1473,8 +1473,13 @@ function ConsultContent({
 
           {/* 요약 + CTA */}
           {selected && selectedDate && selectedTime && (
-            <div className="mb-28 md:mb-0 md:sticky md:bottom-4 z-30 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <div className="mb-6 md:mb-0 md:sticky md:bottom-4 z-30 animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="rounded-2xl border border-gold/40 bg-background/90 backdrop-blur-xl p-5 shadow-mystic">
+                {!user && (
+                  <h2 id="consult-details" tabIndex={-1} className="mb-3 text-lg font-semibold">
+                    3 예약 내용 확인
+                  </h2>
+                )}
                 <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
                   <div className="text-sm">
                     <p className="text-muted-foreground text-xs mb-1">
@@ -1483,34 +1488,40 @@ function ConsultContent({
                     </p>
                     <p className="font-medium [overflow-wrap:anywhere]">
                       {selectedTarotist?.name} ·{" "}
-                      {format(new Date(selectedDate + "T12:00:00"), "M/d")} {selectedTime}
+                      {format(new Date(selectedDate + "T12:00:00"), "yyyy년 M/d")} {selectedTime}{" "}
+                      (한국 시간)
                     </p>
                   </div>
                   <p className="font-display text-xl font-semibold text-gold">
                     {totalPrice === null ? "금액 확인 필요" : `${totalPrice.toLocaleString()}원`}
                   </p>
                 </div>
-                {!loadingSlots && !slotError && !availableSlots.includes(selectedTime) && (
+                {checkingSchedule && (
+                  <p className="mb-3 text-sm" role="status">
+                    선택한 시간을 확인 중이에요.
+                  </p>
+                )}
+                {!checkingSchedule && scheduleError && (
+                  <p className="mb-3 text-sm" role="status">
+                    시간표를 불러오지 못했어요. 위의 날짜와 시간에서 다시 확인해 주세요.
+                  </p>
+                )}
+                {!checkingSchedule && !scheduleError && !selectedSlotReady && (
                   <p role="status" className="mb-3 text-sm text-destructive">
                     선택한 시간은 예약할 수 없습니다. 다른 시간을 선택해 주세요.
                   </p>
                 )}
-                {!user && (
-                  <p className="text-xs text-muted-foreground mb-3 flex items-center gap-2">
-                    <Link
-                      to="/login"
-                      search={{ redirectTo: returnTo }}
-                      className="text-gold hover:underline"
-                    >
-                      로그인
-                    </Link>
-                    후 선택한 시간과 인원을 확인하고 예약하세요.
-                  </p>
-                )}
+                <p id="consult-next" className="mb-3 text-sm text-muted-foreground">
+                  {user
+                    ? "접수하면 입금 안내로 이동해요. 지금 결제되지는 않아요."
+                    : "로그인 후 선택한 조건으로 돌아와요. 상담 내용을 입력하고 접수해 주세요."}
+                </p>
                 <Button
                   variant="hero"
                   size="lg"
                   className="w-full h-auto min-h-12 px-4 py-3"
+                  aria-describedby="consult-next"
+                  aria-busy={submitting}
                   onClick={handleBooking}
                   disabled={
                     submitting ||
@@ -1522,7 +1533,10 @@ function ConsultContent({
                   }
                 >
                   {submitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <>
+                      <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                      예약 확인 중…
+                    </>
                   ) : (
                     <>
                       {user ? "예약 접수하기" : "로그인 후 예약 접수하기"}{" "}

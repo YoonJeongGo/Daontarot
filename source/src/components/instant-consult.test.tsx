@@ -3,9 +3,14 @@ import type { ReactNode } from "react";
 import { beforeEach, it, expect, vi } from "vitest";
 import { InstantPage, InstantConsole } from "./instant-consult";
 import { syncDesk, timeLeft } from "@/lib/instant-consult";
-const m = vi.hoisted(() => ({ id: "", rpc: vi.fn() }));
+const m = vi.hoisted(() => ({ id: "", rpc: vi.fn(), error: "", retry: vi.fn() }));
 vi.mock("@/lib/auth", () => ({
-  useAuth: () => ({ user: m.id ? { id: m.id } : null, loading: false }),
+  useAuth: () => ({
+    user: m.id ? { id: m.id } : null,
+    loading: false,
+    error: m.error,
+    retryConnection: m.retry,
+  }),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: m.rpc } }));
 vi.mock("@tanstack/react-router", () => ({
@@ -69,6 +74,8 @@ function reply(items: unknown[] = [], actorId = m.id, discipline?: unknown) {
 }
 beforeEach(() => {
   m.id = actor;
+  m.error = "";
+  m.retry.mockReset();
   m.rpc.mockReset().mockImplementation(() => reply());
 });
 const suspension = {
@@ -144,6 +151,21 @@ it("keeps the review link after the room's entry deadline", async () => {
     "/consult-room/$bookingId",
   );
   expect(screen.queryByText("대화 내역 보기")).toBeNull();
+});
+it("distinguishes a failed session check from a logged-out visitor and can retry", () => {
+  m.id = "";
+  m.error = "offline";
+  const view = render(<InstantPage counselorId={profile} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("계정 정보를 확인하지 못했어요");
+  expect(screen.queryByRole("link", { name: "로그인" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "연결 다시 시도" }));
+  expect(m.retry).toHaveBeenCalledTimes(1);
+  expect(m.rpc).not.toHaveBeenCalled();
+  m.error = "";
+  view.rerender(<InstantPage counselorId={profile} />);
+  expect(screen.getByRole("link", { name: "로그인" }).getAttribute("data-query")).toContain(
+    profile,
+  );
 });
 it("preserves the login boundary and loads no other person's tickets", () => {
   m.id = "";

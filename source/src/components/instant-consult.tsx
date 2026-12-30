@@ -174,7 +174,7 @@ export function InstantConsole({ counselorId, ...agenda }: { counselorId: string
   ) : null;
 }
 export function InstantPage({ counselorId }: { counselorId?: string }) {
-  const { user, loading, error } = useAuth();
+  const { user, loading, error, retryConnection } = useAuth();
   const back = counselorId ? "/instant?counselorId=" + counselorId : "/instant";
   return (
     <div className="min-h-screen bg-background">
@@ -183,9 +183,21 @@ export function InstantPage({ counselorId }: { counselorId?: string }) {
         <h1 className="font-display text-3xl font-semibold">실시간 상담</h1>
         {loading ? (
           <p role="status">계정 확인 중…</p>
-        ) : error || !user ? (
+        ) : error ? (
+          <section className={panel}>
+            <p role="alert">
+              계정 정보를 확인하지 못했어요. 연결 상태를 확인한 뒤 다시 시도해 주세요.
+            </p>
+            <Button type="button" variant="outline" onClick={retryConnection}>
+              연결 다시 시도
+            </Button>
+          </section>
+        ) : !user ? (
           <section className={panel}>
             <p>로그인하면 지금 요청을 받는 선생님과 내 대기 순서를 확인할 수 있어요.</p>
+            <p className="text-sm text-muted-foreground">
+              선생님과 요금을 확인하고 신청하세요. 선생님이 수락한 뒤 입금 안내가 열려요.
+            </p>
             <Button asChild variant="gold">
               <Link to="/login" search={{ redirectTo: back }}>
                 로그인

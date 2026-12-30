@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { Menu } from "lucide-react";
+import { useRef, useState } from "react";
+import { Menu, Search, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "./ui/sheet";
 
@@ -39,7 +39,10 @@ export function DesktopSiteLinks({ workspace = false }: { workspace?: boolean })
             to={item.to}
             activeOptions={{ includeSearch: false }}
             className="inline-flex min-h-11 items-center px-2 text-sm whitespace-nowrap text-muted-foreground hover:text-gold"
-            activeProps={{ className: "text-gold" }}
+            activeProps={{
+              className: "text-gold font-semibold underline underline-offset-8",
+              "aria-current": "page",
+            }}
           >
             {item.label}
           </Link>
@@ -52,7 +55,10 @@ export function DesktopSiteLinks({ workspace = false }: { workspace?: boolean })
             to={item.to}
             activeOptions={{ includeSearch: false }}
             className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground hover:text-gold whitespace-nowrap"
-            activeProps={{ className: "text-gold" }}
+            activeProps={{
+              className: "text-gold font-semibold underline underline-offset-8",
+              "aria-current": "page",
+            }}
           >
             {item.label}
           </Link>
@@ -100,12 +106,23 @@ const sections = [
     links: [
       mainLinks.support,
       { to: "/pricing", label: "상담 요금 안내" },
+      { to: "/help", label: "자주 묻는 질문" },
+      { to: "/notices", label: "서비스 공지" },
+    ],
+  },
+  {
+    title: "선생님 · 운영자",
+    links: [
       { to: "/counselor-apply", label: "상담사 입점 신청" },
       { to: "/staff-login", label: "상담사·운영자 로그인" },
       { to: "/counselor-dashboard", label: "선생님 상담실" },
     ],
   },
 ] as const;
+
+function normalizeMenuText(value: string) {
+  return value.toLowerCase().replace(/[\s·]/g, "");
+}
 
 export function SiteMenu({
   signedIn,
@@ -117,8 +134,27 @@ export function SiteMenu({
   onSignOut: () => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLElement>(null);
+  const needle = normalizeMenuText(query);
+  const groups = sections
+    .map(({ title, links }) => ({
+      title,
+      links: links.filter(
+        (item) =>
+          normalizeMenuText(item.label).includes(needle) ||
+          normalizeMenuText(title).includes(needle),
+      ),
+    }))
+    .filter(({ links }) => links.length > 0);
+  const count = groups.reduce((sum, group) => sum + group.links.length, 0);
+  function changeOpen(next: boolean) {
+    setOpen(next);
+    if (!next) setQuery("");
+  }
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={changeOpen}>
       <SheetTrigger asChild>
         <button
           className="grid size-11 place-items-center rounded-lg text-foreground hover:bg-accent"
@@ -131,11 +167,47 @@ export function SiteMenu({
         side="right"
         closeLabel="전체 메뉴 닫기"
         aria-describedby={undefined}
-        className="z-[60] h-dvh w-full max-w-sm overflow-y-auto overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]"
+        className="z-[60] flex h-dvh w-full max-w-sm flex-col gap-3 overflow-hidden px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.25rem,env(safe-area-inset-top))]"
       >
-        <SheetTitle className="mb-4 text-left font-display text-2xl">전체 메뉴</SheetTitle>
-        <nav aria-label="펼친 메뉴" className="space-y-5">
-          {sections.map((group) => (
+        <SheetTitle className="pr-11 text-left font-display text-2xl">전체 메뉴</SheetTitle>
+        <div className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-gold/40 bg-card pl-3 focus-within:ring-2 focus-within:ring-ring">
+          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input
+            type="search"
+            ref={search}
+            aria-label="메뉴 검색"
+            placeholder="메뉴 검색"
+            value={query}
+            className="min-w-0 flex-1 bg-transparent py-2 text-base outline-none [&::-webkit-search-cancel-button]:hidden"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              if (menu.current) menu.current.scrollTop = 0;
+            }}
+          />
+          {query && (
+            <button
+              type="button"
+              aria-label="메뉴 검색 초기화"
+              className="grid size-11 place-items-center rounded-lg"
+              onClick={() => {
+                setQuery("");
+                search.current?.focus();
+              }}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        <p role="status" className={needle && !count ? "text-sm text-muted-foreground" : "sr-only"}>
+          {needle &&
+            (count ? `메뉴 ${count}개` : "일치하는 메뉴가 없어요. 다른 단어로 검색해 보세요.")}
+        </p>
+        <nav
+          aria-label="펼친 메뉴"
+          ref={menu}
+          className="-mx-1 min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1"
+        >
+          {groups.map((group) => (
             <section key={group.title}>
               <h3 className="mb-1 border-b border-border pb-2 text-sm font-semibold text-gold">
                 {group.title}
@@ -146,9 +218,13 @@ export function SiteMenu({
                     key={item.label}
                     to={item.to}
                     search={"search" in item ? item.search : undefined}
-                    onClick={() => setOpen(false)}
+                    onClick={() => changeOpen(false)}
+                    activeOptions={{ exact: true, includeSearch: true }}
                     className="flex min-h-11 items-center rounded-md px-2 text-sm hover:bg-accent"
-                    activeProps={{ className: "text-gold" }}
+                    activeProps={{
+                      className: "text-gold font-semibold underline underline-offset-8",
+                      "aria-current": "page",
+                    }}
                   >
                     {item.label}
                   </Link>
@@ -161,14 +237,14 @@ export function SiteMenu({
               variant="outline"
               disabled={signingOut}
               onClick={async () => {
-                if (await onSignOut()) setOpen(false);
+                if (await onSignOut()) changeOpen(false);
               }}
             >
               로그아웃
             </Button>
           ) : (
             <Button variant="gold" asChild>
-              <Link to="/login" onClick={() => setOpen(false)}>
+              <Link to="/login" onClick={() => changeOpen(false)}>
                 로그인
               </Link>
             </Button>

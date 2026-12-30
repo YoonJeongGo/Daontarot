@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
   CalendarDays,
+  ChevronLeft,
   ChevronRight,
   MessageCircle,
   RefreshCw,
@@ -219,6 +220,13 @@ function priority(row: DayBooking, clock: ReturnType<typeof kstParts>) {
   return row.status === "pending_payment" ? 2 : row.status === "completed" ? 4 : 5;
 }
 
+function adjacentDate(date: string, offset: -1 | 1) {
+  const next = new Date(date + "T00:00:00Z");
+  next.setUTCDate(next.getUTCDate() + offset);
+  const key = next.toISOString().split("T")[0];
+  return parseYmd(key) ? key : null;
+}
+
 function TeacherDesk({
   actorId,
   profile,
@@ -260,6 +268,12 @@ function TeacherDesk({
         priority(a, clock) - priority(b, clock) || a.booking_time.localeCompare(b.booking_time),
     );
   const today = date === clock.dateKey;
+  const previous = adjacentDate(date, -1);
+  const next = adjacentDate(date, 1);
+  function selectDate(value: string | null) {
+    if (value && parseYmd(value))
+      change({ profile: id, date: value === clock.dateKey ? undefined : value });
+  }
   // The live desk and calendar update separately. Keep the open-room button
   // on the desk while a calendar row is still showing an older payment status.
   const listedBookings = new Set(
@@ -299,11 +313,16 @@ function TeacherDesk({
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:items-start">
         <section
           id="teacher-agenda"
+          tabIndex={-1}
           className={cn(panel, "scroll-mt-24 space-y-4")}
           aria-label="상담 일정"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold">
+            <h2
+              aria-live="polite"
+              aria-atomic="true"
+              className="font-display text-xl font-semibold"
+            >
               {today ? "오늘 상담" : formatBookingDate(date) + " 상담"}
             </h2>
             <div className="flex items-center gap-1">
@@ -321,44 +340,69 @@ function TeacherDesk({
                 disabled={appointments.loading}
                 onClick={appointments.reload}
               >
-                <RefreshCw className={appointments.loading ? "animate-spin" : ""} />
+                <RefreshCw
+                  aria-hidden
+                  className={appointments.loading ? "motion-safe:animate-spin" : ""}
+                />
               </Button>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="상담 날짜 이동"
+            className="flex flex-wrap items-center gap-2"
+          >
             <input
               type="date"
               aria-label="상담 날짜"
               value={date}
-              className={cn(supportInput, "min-h-11 w-40 flex-1")}
-              onChange={(event) => {
-                const next = event.target.value;
-                if (parseYmd(next))
-                  change({ profile: id, date: next === clock.dateKey ? undefined : next });
-              }}
+              className={cn(supportInput, "min-h-11 w-full sm:w-40 sm:flex-1")}
+              onChange={(event) => selectDate(event.target.value)}
             />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!search.date}
-              onClick={() => change({ profile: id })}
-            >
-              오늘
-            </Button>
+            <div className="grid w-full grid-cols-3 gap-1 sm:w-auto">
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 px-1"
+                disabled={!previous}
+                onClick={() => selectDate(previous)}
+              >
+                <ChevronLeft aria-hidden /> 전날
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={today}
+                onClick={() => change({ profile: id })}
+              >
+                오늘
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1 px-1"
+                disabled={!next}
+                onClick={() => selectDate(next)}
+              >
+                다음 날 <ChevronRight aria-hidden />
+              </Button>
+            </div>
           </div>
           {!rows && <SupportLoadState {...appointments} />}
           {rows && rows.length > 0 && (
-            <dl className="grid grid-cols-3 rounded-xl bg-muted/40 py-3">
-              {(["confirmed", "pending_payment", "completed"] as const).map((status) => (
-                <div key={status} className="text-center">
-                  <dt className="text-xs text-muted-foreground">
-                    {counselorBookingLabels[status]}
-                  </dt>
-                  <dd className="mt-1 font-semibold tabular-nums">
-                    {rows.filter((row) => row.status === status).length}건
-                  </dd>
-                </div>
-              ))}
+            <dl className="grid grid-cols-2 gap-y-3 rounded-xl bg-muted/40 py-3 sm:grid-cols-4">
+              {(["confirmed", "pending_payment", "completed", "cancelled"] as const).map(
+                (status) => (
+                  <div key={status} className="text-center">
+                    <dt className="text-xs text-muted-foreground">
+                      {counselorBookingLabels[status]}
+                    </dt>
+                    <dd className="mt-1 font-semibold tabular-nums">
+                      {rows.filter((row) => row.status === status).length}건
+                    </dd>
+                  </div>
+                ),
+              )}
             </dl>
           )}
           {sorted &&
@@ -441,12 +485,17 @@ function TeacherDesk({
                 })}
               </ul>
             ) : (
-              <p className="py-5 text-center text-sm text-muted-foreground">
+              <p role="status" className="py-5 text-center text-sm text-muted-foreground">
                 이 날짜에 예약된 상담이 없어요.
               </p>
             ))}
         </section>
-        <section id="teacher-messages" className={cn(panel, "scroll-mt-24")} aria-label="고객 문의">
+        <section
+          tabIndex={-1}
+          id="teacher-messages"
+          className={cn(panel, "scroll-mt-24")}
+          aria-label="고객 문의"
+        >
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <MessageCircle className="size-5 text-gold" />
             <h2 className="font-display text-xl font-semibold">고객 문의</h2>
