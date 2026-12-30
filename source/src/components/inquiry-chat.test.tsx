@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { InquiryPage, InquiryRoom } from "@/lib/inquiry-chat";
@@ -670,6 +671,33 @@ describe("general inquiry UI lifecycle", () => {
     expect(input).not.toBeDisabled();
     expect(screen.getByTestId("inquiry-send")).toHaveTextContent("다시 보내기");
   });
+  it.each([true, false])(
+    "긴 문의를 잘라 보내지 않고 수정 후 한 번만 전송한다 (손님 %s)",
+    async (amCustomer) => {
+      const user = userEvent.setup();
+      mocks.get.mockResolvedValue(page([], { room: { ...room, amCustomer } }));
+      render(<InquiryConversation roomId={roomId} />);
+      const input = await screen.findByRole("textbox", { name: "문의 메시지" });
+      const allowed = "가".repeat(4000);
+      await user.click(input);
+      await user.paste(allowed + "끝");
+      expect(input).toHaveValue(allowed + "끝");
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      expect(input).toHaveAccessibleDescription(/1자 초과/);
+      expect(screen.getByTestId("inquiry-send")).toBeDisabled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      fireEvent.submit(input.closest("form")!);
+      expect(mocks.send).not.toHaveBeenCalled();
+      await user.keyboard("{Backspace}");
+      expect(input).toHaveValue(allowed);
+      expect(input).toHaveAttribute("aria-invalid", "false");
+      expect(screen.getByTestId("inquiry-send")).toBeEnabled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      await waitFor(() => expect(input).toHaveValue(""));
+      expect(mocks.send).toHaveBeenCalledTimes(1);
+      expect(mocks.send.mock.calls[0][0].data.body).toBe(allowed);
+    },
+  );
   it("CHAT-UI-ACCOUNT-DRAFT: clears private drafts on account switch and ignores the old send result", async () => {
     const original = mocks.actor;
     let finish!: (value: unknown) => void;
@@ -730,6 +758,7 @@ describe("general inquiry UI lifecycle", () => {
     });
     fireEvent.click(screen.getByTestId("inquiry-send"));
     await screen.findByText("전송 실패");
+    expect(screen.getByTestId("inquiry-message-input")).toHaveAccessibleDescription(/전송 실패/);
     expect(screen.getByTestId("inquiry-message-input")).toHaveValue("합성 문의");
     const first = mocks.send.mock.calls[0][0].data.requestId;
     fireEvent.click(screen.getByTestId("inquiry-send"));

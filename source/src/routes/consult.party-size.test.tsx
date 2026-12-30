@@ -230,6 +230,19 @@ describe("consult party size and frozen booking request", () => {
       duration_min: 30,
     });
   });
+  it("never substitutes a different start time if the requested time is outside the schedule", async () => {
+    await setup({ partySize: 1, time: "08:30" });
+    const ten = await screen.findByTestId("slot-10:00");
+    expect(ten).toHaveAttribute("aria-pressed", "false");
+    const submit = screen.getByRole("button", { name: "예약 접수하기" });
+    expect(submit).toBeDisabled();
+    expect(screen.getByText(/선택한 시간은 예약할 수 없습니다/)).toBeVisible();
+    fireEvent.click(ten);
+    expect(ten).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(submit).toBeEnabled());
+    expect(signals.insert).not.toHaveBeenCalled();
+  });
+
   it("keeps three people after login when the prefilled time is occupied and requires another available time", async () => {
     const { routeSearch } = await setup({ partySize: 3, time: "10:30" }, ["10:30"]);
     expect(party(3)).toHaveAttribute("aria-pressed", "true");

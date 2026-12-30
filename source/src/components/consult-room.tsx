@@ -17,6 +17,7 @@ import { useInquiryScroll, useInquiryViewport } from "@/lib/use-inquiry-layout";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { RoomCall } from "@/components/room-call";
 import { Button } from "./ui/button";
+import { ChatComposerGuide } from "./chat-composer-guide";
 import { Textarea } from "./ui/textarea";
 import {
   AlertDialog,
@@ -191,10 +192,12 @@ function Conversation({
   const [epoch, retry] = useState(0);
   const [offline, setOffline] = useState(false);
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<RoomCommand["action"] | null>(null);
+  const busy = pendingAction !== null;
   const [notice, setNotice] = useState("");
   const [now, tick] = useState(() => performance.now());
   const editor = useRef<HTMLTextAreaElement>(null);
+  const restoreEditor = useRef(false);
   const sync = useRef<ReturnType<typeof createRoomSync> | null>(null);
   const attempt = useRef<Extract<RoomCommand, { action: "send" }> | null>(null);
   const refreshRoom = useCallback(() => sync.current?.refresh(), []);
@@ -241,7 +244,7 @@ function Conversation({
         if (!active) return;
         setData(null);
         clearAttempt();
-        setBusy(false);
+        setPendingAction(null);
         setDenied(true);
         active = false;
         window.clearTimeout(timer);
@@ -262,13 +265,14 @@ function Conversation({
       },
       settled(command, ok) {
         if (!active) return;
-        setBusy(false);
+        setPendingAction(null);
         if (ok) {
           setNotice("");
           if (command.action === "send") {
             clearAttempt();
             jumpToLatest();
-            editor.current?.focus({ preventScroll: true });
+            if (restoreEditor.current && document.activeElement === document.body)
+              editor.current?.focus({ preventScroll: true });
           }
         }
       },
@@ -349,13 +353,18 @@ function Conversation({
   function submit(command: RoomCommand) {
     if (expired || busy || offline) return;
     if (sync.current?.submit(command)) {
-      setBusy(true);
+      setPendingAction(command.action);
       setNotice("");
     }
   }
+  const tooLong = draft.length > ROOM_BODY_LIMIT;
+  const canSubmit = canChat && !tooLong && !!draft.trim() && !busy && !offline;
+  const sendLabel =
+    pendingAction === "send" ? "보내는 중" : notice && attempt.current ? "다시 보내기" : "보내기";
   function send() {
+    if (!canSubmit) return;
     const body = draft.trim();
-    if (!body || body.length > ROOM_BODY_LIMIT || busy || offline || expired) return;
+    restoreEditor.current = !!editor.current?.form?.contains(document.activeElement);
     if (attempt.current?.body !== body)
       attempt.current = { action: "send", nonce: crypto.randomUUID(), body };
     submit(attempt.current);
@@ -464,7 +473,7 @@ function Conversation({
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button size="sm" variant="ghost" disabled={busy || offline}>
-                    상담 종료
+                    {pendingAction === "finish" ? "종료 확인 중…" : "상담 종료"}
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
@@ -507,6 +516,7 @@ function Conversation({
       )}
       {offline && (
         <div
+          id="consult-offline"
           className="flex items-center justify-between gap-2 bg-accent px-3 text-sm"
           role="alert"
         >
@@ -670,7 +680,7 @@ function Conversation({
         </Button>
       )}
       {notice && (
-        <p role="alert" className="px-4 py-2 text-sm text-gold">
+        <p id="consult-notice" role="alert" className="px-4 py-2 text-sm text-gold">
           {notice}
         </p>
       )}
@@ -692,7 +702,14 @@ function Conversation({
               autoComplete="off"
               placeholder="메시지"
               aria-label="상담 메시지 입력"
-              maxLength={ROOM_BODY_LIMIT}
+              aria-invalid={tooLong}
+              aria-describedby={[
+                "consult-hint",
+                offline && "consult-offline",
+                notice && "consult-notice",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               readOnly={busy}
               onChange={(e) => {
                 setDraft(e.target.value);
@@ -714,20 +731,13 @@ function Conversation({
               type="submit"
               variant="gold"
               className="max-w-[40%] rounded-2xl px-3"
-              aria-label="메시지 보내기"
-              disabled={busy || offline || !draft.trim()}
+              aria-label={`메시지 ${sendLabel}`}
+              disabled={!canSubmit}
             >
-              {busy ? "보내는 중" : notice && attempt.current ? "다시 보내기" : "보내기"}
+              {sendLabel}
             </Button>
           </div>
-          <div className="flex justify-between gap-2 text-xs text-muted-foreground">
-            <span className="mt-1 hidden sm:pointer-fine:block">
-              Enter로 전송 · Shift + Enter로 줄바꿈
-            </span>
-            <span className={draft.length >= ROOM_BODY_LIMIT * 0.9 ? "ml-auto mt-1" : "sr-only"}>
-              {draft.length} / {ROOM_BODY_LIMIT}
-            </span>
-          </div>
+          <ChatComposerGuide id="consult-hint" length={draft.length} limit={ROOM_BODY_LIMIT} />
         </form>
       )}
     </>

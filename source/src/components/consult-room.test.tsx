@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { RoomParams } from "@/lib/consult-room";
@@ -261,7 +262,8 @@ describe("공유 상담방", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(await screen.findByText(/전송 여부를/)).toBeVisible();
     expect(input).toHaveValue("안녕하세요");
-    fireEvent.click(screen.getByRole("button", { name: "메시지 보내기" }));
+    expect(input).toHaveAccessibleDescription(/전송 여부를 확인하지 못했어요/);
+    fireEvent.click(screen.getByRole("button", { name: "메시지 다시 보내기" }));
     expect(await screen.findByText("미읽음")).toBeVisible();
     expect(input).toHaveValue("");
     expect(writes).toHaveLength(2);
@@ -271,6 +273,53 @@ describe("공유 상담방", () => {
     read = true;
     act(() => mock.invalidate());
     expect(await screen.findByText("읽음")).toBeVisible();
+  });
+  it("preserves long pastes and blocks Enter and form submission until the text fits", async () => {
+    const user = userEvent.setup();
+    mock.result.mockResolvedValue(ok({ role: "teacher" }));
+    render(<ConsultRoom bookingId={bookingId} />);
+    const input = await screen.findByRole("textbox", { name: "상담 메시지 입력" });
+    const allowed = "나".repeat(2000);
+    await user.click(input);
+    await user.paste(allowed + "결론");
+    expect(input).toHaveValue(allowed + "결론");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription(/2자 초과/);
+    const button = screen.getByRole("button", { name: "메시지 보내기" });
+    expect(button).toBeDisabled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.submit(input.closest("form")!);
+    expect(mock.result.mock.calls.some(([, p]) => p._action === "send")).toBe(false);
+    fireEvent.change(input, { target: { value: allowed } });
+    expect(button).toBeEnabled();
+    expect(input).toHaveAccessibleDescription(/최대 글자 수에 도달/);
+    fireEvent.click(button);
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(mock.result).toHaveBeenCalledWith(
+      "consult_room",
+      expect.objectContaining({ _action: "send", _body: allowed }),
+    );
+  });
+  it("keeps focus on the consultation notes link when a delayed send succeeds", async () => {
+    let accept!: () => void;
+    mock.result.mockImplementation(async (_: string, p: RoomParams) => {
+      if (p._action === "send")
+        await new Promise<void>((resolve) => {
+          accept = resolve;
+        });
+      return ok();
+    });
+    render(<ConsultRoom bookingId={bookingId} />);
+    const input = await screen.findByRole("textbox");
+    input.focus();
+    fireEvent.change(input, { target: { value: "감사합니다" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(await screen.findByRole("button", { name: "메시지 보내는 중" })).toBeDisabled();
+    const notes = screen.getByRole("link", { name: /상담 기록/ });
+    notes.focus();
+    await act(async () => accept());
+    expect(input).toHaveValue("");
+    expect(notes).toHaveFocus();
   });
   it("removes the transcript and draft synchronously on sign-out and never reveals RPC errors", async () => {
     mock.result.mockImplementation(async (_: string, p: RoomParams) =>
@@ -312,8 +361,14 @@ describe("공유 상담방", () => {
   });
   it("requires explicit teacher confirmation to end an instant consultation", async () => {
     let finished = false;
+    let confirmFinish!: () => void;
     mock.result.mockImplementation(async (_: string, p: RoomParams) => {
-      if (p._action === "finish") finished = true;
+      if (p._action === "finish") {
+        await new Promise<void>((resolve) => {
+          confirmFinish = resolve;
+        });
+        finished = true;
+      }
       return ok({ role: "teacher", mode: "instant", stage: finished ? "ended" : "active" });
     });
     render(<ConsultRoom bookingId={bookingId} />);
@@ -329,6 +384,10 @@ describe("공유 상담방", () => {
     expect(finished).toBe(false);
     fireEvent.click(button);
     fireEvent.click(await screen.findByRole("button", { name: "종료 확정" }));
+    expect(await screen.findByRole("button", { name: "종료 확인 중…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "메시지 보내기" })).toBeDisabled();
+    expect(screen.getByRole("textbox")).toHaveValue("마지막으로 알려드릴게요.");
+    await act(async () => confirmFinish());
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     expect(finished).toBe(true);
     expect(screen.getByRole("link", { name: "선생님 대시보드" })).toHaveAttribute(
