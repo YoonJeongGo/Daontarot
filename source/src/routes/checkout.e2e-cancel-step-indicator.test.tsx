@@ -221,7 +221,11 @@ describe("E2E: 취소/환불 단계 인디케이터 & 안내 문구 분기", () 
 
   it("입금 후 취소: 인디케이터가 '예약 접수 / 환불 정보 기록 / 송금 확인 필요' 트랙으로 전환되고 실제 송금과 별도인 환불 안내가 노출", async () => {
     await setupCheckout(
-      makeBookingRow({ paid_at: "2026-05-01T00:00:00Z", depositor_name: "홍길동" }),
+      makeBookingRow({
+        status: "confirmed",
+        paid_at: "2026-05-01T00:00:00Z",
+        depositor_name: "홍길동",
+      }),
     );
     const checkout = await import("./checkout");
     render(<checkout.CheckoutPage />);
@@ -249,8 +253,6 @@ describe("E2E: 취소/환불 단계 인디케이터 & 안내 문구 분기", () 
       screen.queryByText("입금 전 단계에서 취소되어 추가 환불 절차는 없습니다."),
     ).not.toBeInTheDocument();
     // 환불 진행 중임을 명시하는 본문 안내도 함께 노출
-    expect(
-      screen.getByText(/이 예약은 취소되었습니다. 환불 정보와 실제 송금 여부를 확인해주세요\./),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/환불 승인 · 송금 대기/)).toBeInTheDocument();
   });
 });

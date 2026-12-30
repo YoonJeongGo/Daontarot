@@ -173,7 +173,7 @@ describe("E2E: 취소된 예약 → 새로 예약하기 → consult prefill 복�
 
     // 2) Date prefill causes slot area to render.
     await waitFor(() => {
-      expect(screen.getByTestId("slot-13:00")).toBeInTheDocument();
+      expect(screen.getByTestId("slot-13:00")).toHaveAttribute("aria-pressed", "true");
     });
 
     // 3) Prefilled time slot is visually selected.
@@ -183,6 +183,6 @@ describe("E2E: 취소된 예약 → 새로 예약하기 → consult prefill 복�
     expect(slot.className).toContain("text-gold");
 
     // 4) Booking summary shows the restored selection.
-    expect(screen.getByText(/다온 · 6\/3 13:00/)).toBeInTheDocument();
+    expect(screen.getByText(/다온 · 2026년 6\/3 13:00 \(한국 시간\)/)).toBeInTheDocument();
   });
 });

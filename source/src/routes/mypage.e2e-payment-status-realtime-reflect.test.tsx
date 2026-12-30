@@ -2,13 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, render, waitFor, cleanup } from "@testing-library/react";
 import { makeAuthModule, makeRouterModule } from "@/test/route-harness";
 
-/**
- * 결제 완료 후 /mypage 예약 카드 상태(결제됨)가 실시간으로 반영되는지 검증한다.
- * 사용자의 입금 보고는 paid_at + confirmed를 한 번에 반영한다.
- * 과거 paid_at만 있는 데이터도 "입금 확인 중"으로 되돌리지 않고
- * "결제 완료"로 표시하며, 최종 confirmed 이벤트에 수렴해야 한다.
- */
-
+// 입금 보고와 실제 입금 확인 이벤트를 별도로 수신한다.
 const toastSuccess = vi.fn();
 const toastError = vi.fn();
 vi.mock("@/lib/toast-dedupe", () => ({
@@ -94,9 +88,9 @@ describe("/mypage — 결제 완료 후 예약 카드 상태 실시간 반영", 
   });
 
   it.each([
-    { name: "입금 보고의 자동 확정 이벤트가 즉시 반영된다", legacyPaidOnly: false },
+    { name: "입금 보고와 운영자 확인 이벤트가 구분된다", legacyPaidOnly: false },
     {
-      name: "과거 paid_at 단독 데이터도 결제 완료로 보호하고 확정 이벤트에 수렴한다",
+      name: "과거 paid_at 단독 데이터도 보고를 차단하고 확정 이벤트에 수렴한다",
       legacyPaidOnly: true,
     },
   ])("$name", async ({ legacyPaidOnly }) => {
@@ -169,25 +163,31 @@ describe("/mypage — 결제 완료 후 예약 카드 상태 실시간 반영", 
       expect(handler).toBeTruthy();
     });
 
-    if (legacyPaidOnly) {
-      // Historical partial state is a compatibility case, not a manual approval step.
+    {
       act(() =>
         handler!({
           eventType: "UPDATE",
-          new: { ...initial, paid_at: "2099-05-30T09:00:00Z" },
+          new: {
+            ...initial,
+            ...(legacyPaidOnly
+              ? { paid_at: "2099-05-30T09:00:00Z" }
+              : { deposit_reported_at: "2099-05-30T09:00:00Z" }),
+          },
           old: { id: bookingId },
         }),
       );
       await waitFor(() => {
         const t = document.body.textContent ?? "";
-        expect(t).toContain("결제 완료");
-        expect(t).not.toContain("입금 확인 중");
+        expect(t).not.toContain("결제 완료");
+        expect(t).toContain("입금 확인 중");
+        expect(t).not.toContain("시간 변경");
+        expect(t).toContain("다시 이체하지 마세요");
         expect(t).not.toContain("입금 대기");
         expect(document.querySelector('[data-testid="mypage-deposit-report-link"]')).toBeNull();
       });
     }
 
-    // The current deposit-report RPC emits a paid, confirmed reservation together.
+    // Only receipt verification emits a confirmed reservation.
     const confirmedEvent = {
       eventType: "UPDATE",
       new: {

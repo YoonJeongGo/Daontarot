@@ -1,3 +1,5 @@
+import { VerificationDeadline } from "./deposit-review-notice";
+import { depositReview } from "@/lib/deposit-review";
 import { useEffect, useRef, useCallback, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -203,6 +205,7 @@ function useBookingUpdates(profile: string, reload: () => void) {
 function priority(row: DayBooking, clock: ReturnType<typeof kstParts>) {
   const time = row.booking_time.slice(0, 5);
   const from = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  if (depositReview(row)) return 2;
   if (row.status === "confirmed") {
     if (
       row.booking_date === clock.dateKey &&
@@ -251,7 +254,15 @@ function TeacherDesk({
   const syncBookings = useCallback(
     (items: Ticket[]) => {
       const signature = JSON.stringify(
-        items.map((item) => [item.bookingId, item.state, item.label, item.deadline]),
+        items.map((item) => [
+          item.bookingId,
+          item.state,
+          item.label,
+          item.deadline,
+          item.verifyBy,
+          item.reportedAt,
+          item.flaggedAt,
+        ]),
       );
       if (previousBookings.current === signature) return;
       if (previousBookings.current !== undefined) reload();
@@ -395,10 +406,17 @@ function TeacherDesk({
                 (status) => (
                   <div key={status} className="text-center">
                     <dt className="text-xs text-muted-foreground">
-                      {counselorBookingLabels[status]}
+                      {status === "pending_payment"
+                        ? "입금 대기·확인 중"
+                        : counselorBookingLabels[status]}
                     </dt>
                     <dd className="mt-1 font-semibold tabular-nums">
-                      {rows.filter((row) => row.status === status).length}건
+                      {
+                        rows.filter(
+                          (row) => (depositReview(row) ? "pending_payment" : row.status) === status,
+                        ).length
+                      }
+                      건
                     </dd>
                   </div>
                 ),
@@ -413,6 +431,11 @@ function TeacherDesk({
                   const current = rank === 0;
                   const past = rank === 3;
                   const live = instantBookings.find((ticket) => ticket.bookingId === row.id);
+                  const review = depositReview({
+                    ...row,
+                    deposit_reported_at: live?.reportedAt ?? row.deposit_reported_at,
+                    deposit_flagged_at: live?.flaggedAt ?? row.deposit_flagged_at,
+                  });
                   return (
                     <li
                       key={row.id}
@@ -445,25 +468,38 @@ function TeacherDesk({
                               ? "지금 상담 시간"
                               : past
                                 ? "상담 시간 지남"
-                                : counselorBookingLabels[row.status]}
+                                : (review ?? counselorBookingLabels[row.status])}
                           </span>
                           <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
                             <span className="sr-only">예약 상세</span>
                             <ChevronRight size={16} />
                           </span>
                         </div>
-                        {row.status === "pending_payment" && live?.state === "pending_payment" && (
-                          <p className="mt-1 text-sm text-gold">
-                            입금 보고 마감{" "}
-                            <time dateTime={live.deadline}>
-                              {new Date(live.deadline).toLocaleTimeString("ko-KR", {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                                timeZone: "Asia/Seoul",
-                              })}
-                            </time>
-                          </p>
-                        )}
+                        {review &&
+                          (live?.verifyBy ? (
+                            <VerificationDeadline
+                              now={Date.parse(clock.dateKey + "T" + clock.time + "+09:00")}
+                              verifyBy={live.verifyBy}
+                            />
+                          ) : (
+                            <p className="mt-1 text-sm text-gold">
+                              운영자가 입금을 확인하면 상담방이 열려요.
+                            </p>
+                          ))}
+                        {!review &&
+                          row.status === "pending_payment" &&
+                          live?.state === "pending_payment" && (
+                            <p className="mt-1 text-sm text-gold">
+                              입금 보고 마감{" "}
+                              <time dateTime={live.deadline}>
+                                {new Date(live.deadline).toLocaleTimeString("ko-KR", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                  timeZone: "Asia/Seoul",
+                                })}
+                              </time>
+                            </p>
+                          )}
                         <p className="mt-1 text-sm text-muted-foreground">
                           {row.duration_min}분 · {row.party_size}명 ·{" "}
                           {row.price.toLocaleString("ko-KR")}원
@@ -474,7 +510,7 @@ function TeacherDesk({
                         actorId={actorId}
                         canOpen={inbox.data?.startable?.includes(row.id)}
                         bookingId={row.id}
-                        status={row.status}
+                        status={review ? "pending_payment" : row.status}
                         timing={
                           current ? "current" : past ? "past" : rank === 1 ? "upcoming" : undefined
                         }

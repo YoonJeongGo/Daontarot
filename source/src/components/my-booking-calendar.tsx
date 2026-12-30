@@ -1,3 +1,4 @@
+import { depositReview, refundLabel } from "@/lib/deposit-review";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { format } from "date-fns";
@@ -81,7 +82,10 @@ export function MyBookingCalendar({
                     <p>{booking.tarotists?.name ?? "타로 선생님"}</p>
                     <p className="text-sm text-muted-foreground">
                       {booking.is_instant ? "실시간 상담" : booking.booking_time.slice(0, 5)} ·{" "}
-                      {statusLabels[booking.status] ?? booking.status}
+                      {refundLabel(booking) ??
+                        depositReview(booking) ??
+                        statusLabels[booking.status] ??
+                        booking.status}
                     </p>
                   </div>
                   <Button variant="outline" size="sm" asChild>

@@ -1,11 +1,11 @@
 // @vitest-environment node
 // DAON_PAIRED_REPORT=../../paired.json bun run test src/test/db/paired-journeys.test.ts
 // One in-memory PostgreSQL instance. Each journey rolls back, including simulated times.
-// Simulates successful deposit reporting, not external payment, browser, or media transport.
+// Simulates deposit reporting and separate administrative bank reconciliation, not external payment, browser, or media transport.
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { afterAll, expect, it } from "vitest";
-import { IDS } from "./booking-db";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { IDS, migrationSql } from "./booking-db";
 import { createDisciplineFixture, quote } from "./discipline-fixture";
 
 const {
@@ -18,6 +18,14 @@ const {
   unrelatedTarotist: X,
 } = IDS;
 const f = createDisciplineFixture("full");
+beforeAll(async () => {
+  for (const file of [
+    "20261230010000_cash_review.sql",
+    "20261230020000_time_protection.sql",
+    "20261230030000_voice_samples.sql",
+  ])
+    await f.db.exec(migrationSql(file));
+});
 const roles: Record<string, string> = {
   [A]: "고객",
   [T]: "선생님",
@@ -143,8 +151,17 @@ const reserve = (user: string, time = "12:00", party = 1) =>
     `INSERT INTO bookings(user_id,tarotist_id,booking_date,booking_time,party_size,duration_min,price,contact_phone)
  VALUES('${user}','${C}','2099-01-05','${time}',${party},30,${party * 30000},'010-0000-0000') RETURNING id,price`,
   );
-const pay = (u: string, b: string) =>
-  as(u, `SELECT * FROM report_booking_deposit('${b}','합성 고객')`);
+const pay = async (u: string, b: string) => {
+  const report = await as(u, `SELECT * FROM report_booking_deposit('${b}','합성 고객')`);
+  expect(report).toMatchObject({
+    status: "pending_payment",
+    paid_at: null,
+    payment_status: "unpaid",
+  });
+  const { price } = await as(D, `SELECT price FROM bookings WHERE id='${b}'`);
+  await rpc(D, `review_cash_booking('${D}','${b}','verify',${price},'IN-${b}',true)`);
+  return as(u, `SELECT status,payment_status FROM bookings WHERE id='${b}'`);
+};
 const cancel = (u: string, b: string) => as(u, `SELECT * FROM cancel_booking('${b}')`);
 const block = (u: string) =>
   rpc(T, `set_tarotist_customer_block('${C}','${u}',true,'safety','테스트 신규 예약 제한',NULL)`);
@@ -691,7 +708,12 @@ group("미입장 검토와 환불", 40, async () => {
           });
           if (closed) await review("close");
           if (pending || paidBack) await review(approve);
-          if (paidBack) await review(record);
+          const payout = () =>
+            rpc(D, `review_cash_booking('${D}','${bid}','payout',30000,'OUT-${bid}',true)`);
+          if (paidBack) {
+            await rpc(D, `review_cash_booking('${D}','${bid}','claim',30000,'',true)`);
+            await payout();
+          }
           switch (decision) {
             case "종결 재시도":
               await review("close");
@@ -724,7 +746,7 @@ group("미입장 검토와 환불", 40, async () => {
               await expect(review(record, D, 1)).rejects.toThrow(/AMOUNT_CHANGED/);
               break;
             case "완료 재시도":
-              await review(record);
+              expect(await payout()).toMatchObject({ duplicate: true });
               break;
             case "완료 후 다른 사유로 수정":
               await expect(review(record, D, 30000, true, "다른 사유입니다")).rejects.toThrow(

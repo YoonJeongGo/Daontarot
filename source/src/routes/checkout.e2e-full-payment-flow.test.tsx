@@ -24,8 +24,9 @@ const reportPaymentMock = vi.fn(
   async ({ data }: { data: { bookingId: string; depositorName: string } }) => ({
     ok: true,
     bookingId: data.bookingId,
-    status: "confirmed" as const,
-    paidAt: "2026-06-03T01:00:00.000Z",
+    status: "pending_payment" as const,
+    paidAt: null,
+    reportedAt: "2026-06-03T01:00:00.000Z",
     depositorName: data.depositorName,
     alreadyReported: false,
   }),
@@ -74,7 +75,7 @@ const paymentSettingsFixture = {
 };
 
 // 페이지 간 상태 전이를 시뮬레이션하기 위한 가변 예약 레코드.
-// /consult INSERT → /checkout 입금 보고 즉시 확정 단계마다
+// /consult INSERT → /checkout 입금 보고 후 운영자 확인 단계마다
 // 이 객체를 patch 하고, 다음 단계의 픽스처로 사용합니다.
 function makeBookingRow(
   overrides: Partial<{
@@ -82,6 +83,8 @@ function makeBookingRow(
     depositor_name: string | null;
     memo: string | null;
     paid_at: string | null;
+    payment_status: string;
+    deposit_reported_at: string | null;
   }> = {},
 ) {
   return {
@@ -121,7 +124,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("E2E: /consult → /checkout 입금 보고 즉시 확정 → /mypage 예약 확정", () => {
+describe("E2E: /consult → /checkout 입금 보고 후 운영자 확인 → /mypage 예약 확정", () => {
   it(
     "예약 생성부터 결제 완료(예약 확정)까지 전체 흐름을 검증한다",
     { timeout: 15000 },
@@ -244,9 +247,7 @@ describe("E2E: /consult → /checkout 입금 보고 즉시 확정 → /mypage �
 
       await waitFor(() => {
         const messages = toastSuccess.mock.calls.map((c) => String(c[0]));
-        expect(messages.some((m) => m.includes("결제가 완료되어 예약이 확정되었습니다"))).toBe(
-          true,
-        );
+        expect(messages.some((m) => m.includes("입금 보고가 접수됐어요"))).toBe(true);
       });
       expect(reportPaymentMock).toHaveBeenCalledExactlyOnceWith({
         data: {
@@ -255,19 +256,24 @@ describe("E2E: /consult → /checkout 입금 보고 즉시 확정 → /mypage �
           memo: null,
         },
       });
-      expect(await screen.findByText("결제 확정 완료")).toBeInTheDocument();
-      expect(screen.queryByText("입금 확인 중")).not.toBeInTheDocument();
+      expect(await screen.findByText("입금 확인 중")).toBeInTheDocument();
+      expect(screen.queryByText("결제 확정 완료")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "예약 취소" })).toBeNull();
+      expect(screen.queryByText("입금 계좌")).toBeNull();
+      expect(screen.queryByRole("button", { name: "상담 일정 변경" })).toBeNull();
       const paymentResult = await reportPaymentMock.mock.results[0].value;
       expect(toastError).not.toHaveBeenCalled();
       checkoutUtils.unmount();
       phase("deposit reported");
       toastSuccess.mockClear();
 
-      // ===== Step C: The successful server response is the next page's stored state. =====
+      // ===== Step C: Simulate the separate bank receipt verification before loading mypage. =====
       const confirmedBooking = makeBookingRow({
-        status: paymentResult.status,
+        status: "confirmed",
+        payment_status: "paid",
+        deposit_reported_at: paymentResult.reportedAt,
         depositor_name: paymentResult.depositorName,
-        paid_at: paymentResult.paidAt,
+        paid_at: "2026-06-03T01:05:00.000Z",
       });
 
       // ===== Step D: /mypage 에서 '예약 확정' 배지 및 후속 UI 검증 =====

@@ -240,26 +240,6 @@ function AdminCustomersPage() {
   // 검색 결과에 해당하는 예약만 통계에 반영한다.
   const statsBookings = useMemo(() => filtered.flatMap((c) => c.bookings), [filtered]);
 
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-
-  // 입금 확인: 관리자가 입금 대기 예약을 결제 완료로 처리한다.
-  const confirmPaid = async (bookingId: string) => {
-    setConfirmingId(bookingId);
-    const { error: rpcErr } = await supabase.rpc("set_booking_payment_status", {
-      _booking_id: bookingId,
-      _status: "paid",
-      _refund_amount: undefined,
-      _note: "관리자 입금 확인 (예약자 관리)",
-    });
-    setConfirmingId(null);
-    if (rpcErr) {
-      toast.error(safeActionError(rpcErr, "입금 확인 결과를 저장하지 못했습니다."));
-      return;
-    }
-    toast.success("입금을 확인해 결제 완료로 처리했어요");
-    await load();
-  };
-
   const saveContact = async (bookingId: string) => {
     const err = validateProfilePhone(editPhone);
     if (err) {
@@ -530,17 +510,9 @@ function AdminCustomersPage() {
                               </Badge>
                             )}
                             {ps === "unpaid" && b.status !== "cancelled" && (
-                              <Button
-                                size="sm"
-                                disabled={confirmingId === b.id}
-                                onClick={() => void confirmPaid(b.id)}
-                                data-testid="confirm-paid-button"
-                              >
-                                {confirmingId === b.id && (
-                                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
-                                )}
-                                입금 확인
-                              </Button>
+                              <a href={"/admin#cash-" + b.id} className="text-sm underline">
+                                입금 대조
+                              </a>
                             )}
                             {editId === b.id ? (
                               <span className="ml-auto flex items-center gap-2">

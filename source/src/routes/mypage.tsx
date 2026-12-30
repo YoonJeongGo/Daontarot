@@ -1,3 +1,5 @@
+import { canReportDeposit, depositReview, paidBooking, refundLabel } from "@/lib/deposit-review";
+import { DepositReviewNotice } from "@/components/deposit-review-notice";
 import { ConsultRoomLink } from "@/components/consult-room-link";
 import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -95,6 +97,11 @@ type Booking = {
   duration_min: number;
   status: "pending_payment" | "confirmed" | "completed" | "cancelled";
   price: number;
+  payment_route?: string;
+  confirmation_basis?: string;
+  deposit_reported_at?: string | null;
+  deposit_flagged_at?: string | null;
+  payment_status?: string;
   paid_at: string | null;
   pending_reschedule_date: string | null;
   pending_reschedule_time: string | null;
@@ -152,10 +159,12 @@ function ReservationControls({
   cancelling: boolean;
 }) {
   const live = !b.payment_environment || b.payment_environment === "live";
-  const pending = b.status === "pending_payment" && !b.paid_at;
+  const pending = canReportDeposit(b);
+  const reviewing = !!depositReview(b);
   const untilStart = bookingStart(b) - now;
   return (
     <div className="flex w-full flex-wrap items-center gap-2 border-t border-gold/10 pt-3">
+      {live && reviewing && <DepositReviewNotice flagged={!!b.deposit_flagged_at} />}
       {live && pending && (
         <Button variant="gold" size="sm" asChild>
           <Link
@@ -167,7 +176,7 @@ function ReservationControls({
           </Link>
         </Button>
       )}
-      {live && b.status === "confirmed" && <ConsultRoomLink bookingId={b.id} />}
+      {live && paidBooking(b) && <ConsultRoomLink bookingId={b.id} />}
       {live && b.tarotist_id && (
         <Button variant="outline" size="sm" asChild>
           <Link to="/messages" search={{ counselorId: b.tarotist_id, bookingId: b.id }}>
@@ -191,14 +200,14 @@ function ReservationControls({
                 예약 상세
               </Link>
             </Button>
-            {b.status === "confirmed" && live && (
+            {!reviewing && b.status === "confirmed" && live && (
               <Button size="sm" variant="outline" asChild>
                 <Link to="/consultation/$bookingId" params={{ bookingId: b.id }}>
                   상담 기록
                 </Link>
               </Button>
             )}
-            {!b.is_instant && untilStart > 0 && (
+            {!reviewing && !b.is_instant && untilStart > 0 && (
               <Button size="sm" variant="outline" asChild>
                 <Link
                   to="/booking-change/$bookingId"
@@ -210,7 +219,7 @@ function ReservationControls({
                 </Link>
               </Button>
             )}
-            {!b.is_instant && untilStart >= 86400000 && (
+            {!reviewing && !b.is_instant && untilStart >= 86400000 && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -223,7 +232,7 @@ function ReservationControls({
               </Button>
             )}
           </div>
-          {!b.is_instant && (
+          {!reviewing && !b.is_instant && (
             <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
               <AlertCircle className="h-3 w-3 shrink-0" />
               {untilStart >= 86400000
@@ -244,15 +253,15 @@ const statusBadgeClass: Record<keyof typeof statusLabel, string> = {
   cancelled: "bg-destructive/15 text-destructive border-destructive/30",
 };
 
-// 결제 상태 배지: 입금 보고는 보고 즉시 결제 완료·예약 확정으로 자동 처리되므로
-// 이 상태는 거의 발생하지 않지만, 과거 데이터 보호를 위해 "결제 완료"로 표기합니다.
-function getPaymentBadge(b: Pick<Booking, "status" | "paid_at">) {
-  if (b.status === "pending_payment" && b.paid_at) {
+function getPaymentBadge(b: Booking) {
+  const refund = refundLabel(b);
+  if (refund)
     return {
-      label: "결제 완료",
-      className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/40",
+      label: b.status === "cancelled" ? "취소 · " + refund : refund,
+      className: statusBadgeClass.cancelled,
     };
-  }
+  const review = depositReview(b);
+  if (review) return { label: review, className: statusBadgeClass.pending_payment };
   return {
     label: statusLabel[b.status],
     className: statusBadgeClass[b.status],
@@ -658,7 +667,7 @@ function MyPageForAccount() {
       const bRes = await supabase
         .from("bookings")
         .select(
-          "id, tarotist_id, is_instant, booking_date, booking_time, party_size, duration_min, status, price, paid_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
+          "id, tarotist_id, is_instant, booking_date, booking_time, party_size, duration_min, status, price, paid_at, payment_status, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
         )
         .eq("user_id", userId)
         .order("booking_date", { ascending: false })
@@ -783,7 +792,7 @@ function MyPageForAccount() {
               const { data, error } = await supabase
                 .from("bookings")
                 .select(
-                  "id, tarotist_id, is_instant, booking_date, booking_time, party_size, duration_min, status, price, paid_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
+                  "id, tarotist_id, is_instant, booking_date, booking_time, party_size, duration_min, status, price, paid_at, payment_status, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
                 )
                 .eq("id", next.id)
                 .maybeSingle();
@@ -820,11 +829,14 @@ function MyPageForAccount() {
     };
   }, []);
   const currentBooking = (b: Booking) => {
+    if (depositReview(b)) return true;
     if (b.status !== "confirmed" && b.status !== "pending_payment") return false;
     return bookingStart(b) + (b.duration_min ?? 30) * 60_000 > now;
   };
   const filteredBookings =
-    statusFilter === "all" ? bookings : bookings.filter((b) => b.status === statusFilter);
+    statusFilter === "all"
+      ? bookings
+      : bookings.filter((b) => (depositReview(b) ? "pending_payment" : b.status) === statusFilter);
   const upcoming = filteredBookings
     .filter(currentBooking)
     .sort(
@@ -1139,7 +1151,7 @@ function MyPageForAccount() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">전체</SelectItem>
-                      <SelectItem value="pending_payment">입금 대기</SelectItem>
+                      <SelectItem value="pending_payment">입금 대기·확인 중</SelectItem>
                       <SelectItem value="confirmed">예약 확정</SelectItem>
                       <SelectItem value="completed">완료</SelectItem>
                       <SelectItem value="cancelled">취소</SelectItem>
@@ -1218,12 +1230,12 @@ function MyPageForAccount() {
                               {b.payment_environment === "simulation" ? "로컬 모의" : "결제사 TEST"}
                             </p>
                           )}
-                          {b.is_instant && b.status === "pending_payment" && !b.paid_at && (
+                          {b.is_instant && canReportDeposit(b) && (
                             <p className="mb-1 text-sm text-gold">
                               수락 후 5분 안에 입금 보고를 마쳐 주세요.
                             </p>
                           )}
-                          {b.paid_at || b.is_instant ? (
+                          {!canReportDeposit(b) || b.is_instant ? (
                             <p
                               className="font-display text-lg font-semibold mb-2"
                               data-testid={`tarotist-text-${b.id}`}
@@ -1352,6 +1364,20 @@ function MyPageForAccount() {
                           )}
                         </div>
                       </div>
+                      {b.status === "cancelled" &&
+                        !b.paid_at &&
+                        b.deposit_reported_at &&
+                        !refundLabel(b) && (
+                          <DepositReviewNotice cancelled flagged={!!b.deposit_flagged_at} />
+                        )}
+                      {refundLabel(b) && (
+                        <p className="mt-2 text-sm">
+                          환불 금액 {(b.refund_amount ?? 0).toLocaleString("ko-KR")}원 ·{" "}
+                          <Link className="underline" to="/payments/history">
+                            처리 내역 보기
+                          </Link>
+                        </p>
+                      )}
                       {b.status === "completed" && <BookingReviewEntry bookingId={b.id} />}
                     </div>
                   ))}

@@ -6,7 +6,7 @@ import { installRouteHarness, makeSupabaseClient } from "@/test/route-harness";
  * /checkout — 결제 완료(성공 화면) 후에도 운영시간 요약이 동일하게 유지되는지 E2E 검증.
  *
  *   (1) 입금 보고 전 pending 상태에서 운영시간 요약 칩이 노출된다.
- *   (2) 입금 완료 보고를 클릭하면 서버가 status=confirmed 를 반환하고
+ *   (2) 입금 완료 보고를 중복 클릭했을 때 이미 운영자가 확인한 경우 status=confirmed 를 반환하고
  *       화면이 성공 상태(결제 확정 완료 배너, 단계 인디케이터 3단계 활성)로 전환된다.
  *   (3) 성공 화면에서도 동일한 운영시간 요약 칩이 사라지지 않고 그대로 남아있다.
  */
@@ -33,7 +33,7 @@ vi.mock("@/lib/report-payment.functions", () => ({
       status: "confirmed",
       paidAt: "2099-05-01T10:00:00.000Z",
       depositorName: data.depositorName,
-      alreadyReported: false,
+      alreadyReported: true,
     }),
   ),
 }));
@@ -156,7 +156,7 @@ describe("E2E: /checkout 결제 완료 후 운영시간 요약 유지", () => {
     // 성공 토스트
     expect(
       toastSuccess.mock.calls.some(
-        (c) => typeof c[0] === "string" && c[0].includes("결제가 완료되어 예약이 확정되었습니다"),
+        (c) => typeof c[0] === "string" && c[0].includes("입금이 확인되어 예약이 확정되었습니다"),
       ),
     ).toBe(true);
     expect(toastError).not.toHaveBeenCalled();

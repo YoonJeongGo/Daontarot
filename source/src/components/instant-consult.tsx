@@ -1,3 +1,5 @@
+import { InstantReplies } from "./voice-samples";
+import { DepositReviewNotice, VerificationDeadline } from "./deposit-review-notice";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -15,6 +17,7 @@ import {
   DeskError,
   syncDesk,
   ticketLabels,
+  ticketLabel,
   timeLeft,
   type Snapshot,
   type Command,
@@ -305,7 +308,7 @@ function Desk(props: Props) {
       detail:
         "1명 · 30분 · " +
         money(o.price) +
-        "입니다. 수락 후 5분 안에 입금과 보고를 마쳐 주세요. 기본 대기는 15분이고 앞선 상담이 잡히면 예정 종료 15분 뒤까지 연장돼요.",
+        "입니다. 수락 후 5분 안에 입금과 보고를 마쳐 주세요. 실제 입금 확인 후 상담방이 열려요. 기본 대기는 15분이고 앞선 상담이 잡히면 예정 종료 15분 뒤까지 연장돼요.",
       confirm: "상담 신청",
       command: { action: "request", offer: o, nonce: crypto.randomUUID() },
     });
@@ -331,6 +334,7 @@ function Desk(props: Props) {
           (t) =>
             t.id === cmd.ticket.id &&
             t.state === cmd.ticket.state &&
+            !(cmd.action === "withdraw" && (t.reportedAt || t.flaggedAt)) &&
             now < Date.parse(t.deadline) &&
             (cmd.action !== "accept" ||
               (cmd.ticket.price === t.price && !acceptanceBlock(t, desk, restricted))),
@@ -440,7 +444,7 @@ function Desk(props: Props) {
               href={"#teacher-booking-" + accepted.bookingId}
             >
               <span className="min-w-0 truncate">
-                {accepted.label} · {ticketLabels[accepted.state]}
+                {accepted.label} · {ticketLabel(accepted)}
               </span>
               <span className="inline-flex shrink-0 items-center">
                 {accepted.state === "confirmed" ? "상담 일정으로" : "일정에서 확인"}
@@ -551,7 +555,8 @@ function Desk(props: Props) {
                         : "다른 선생님이나 예약 상담을 선택해 주세요."}
                     </p>
                   )}
-                {recent[0].state === "cancelled" && (
+                {(recent[0].state === "cancelled" ||
+                  (recent[0].state === "expired" && recent[0].bookingId)) && (
                   <p className="mt-2">
                     입금 후 취소됐다면{" "}
                     <Link className="underline" to="/mypage">
@@ -634,6 +639,7 @@ function Desk(props: Props) {
                 </div>
               </div>
             )}
+            {!restricted && <InstantReplies offers={data.offers} />}
             <div className={"grid gap-4 " + (data.offers.length > 1 ? "sm:grid-cols-2" : "")}>
               {data.offers
                 .slice()
@@ -757,7 +763,9 @@ function TicketCard({
   now: number;
 }) {
   const queued = t.state === "queued",
-    unpaid = t.state === "pending_payment",
+    reviewing = t.state === "pending_payment" && !!(t.reportedAt || t.flaggedAt),
+    unpaid = t.state === "pending_payment" && !reviewing,
+    reviewExpired = reviewing && !!t.verifyBy && now >= Date.parse(t.verifyBy),
     expired = now >= Date.parse(t.deadline);
   return (
     <article
@@ -769,8 +777,8 @@ function TicketCard({
     >
       {!teacher && (
         <ol aria-label="실시간 상담 진행 단계" className="grid grid-cols-3 gap-1.5 pb-2">
-          {["수락 대기", "입금 보고", "상담방 입장"].map((step, i) => {
-            const current = queued ? 0 : unpaid ? 1 : 2;
+          {["수락 대기", reviewing ? "입금 확인" : "입금 보고", "상담방 입장"].map((step, i) => {
+            const current = queued ? 0 : unpaid || reviewing ? 1 : 2;
             return (
               <li
                 key={step}
@@ -808,11 +816,15 @@ function TicketCard({
           )}
         </div>
         <div className={statusStyle} role="status">
-          {t.state === "confirmed" && expired ? "상태 확인 중" : ticketLabels[t.state]}
+          {reviewExpired
+            ? "입금 확인 기한 종료"
+            : t.state === "confirmed" && expired
+              ? "상태 확인 중"
+              : ticketLabel(t)}
           {queued ? " · " + t.position + "번째" : ""}
         </div>
       </div>
-      {t.state !== "confirmed" && (
+      {t.state !== "confirmed" && !reviewing && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Clock3 className="size-4" />
           {queued ? "대기 마감" : "보고 마감"} {clock(t.deadline)} ·{" "}
@@ -830,8 +842,19 @@ function TicketCard({
       {teacher && queued && !expired && blockedReason && (
         <p className="text-sm text-muted-foreground">{blockedReason}</p>
       )}
+      {reviewing && t.verifyBy && <VerificationDeadline verifyBy={t.verifyBy} now={now} />}
+      {reviewing && teacher && !t.verifyBy && (
+        <p className="text-sm">
+          운영자가 입금을 확인하고 있어요. 예약 확정 후 상담방을 열 수 있어요.
+        </p>
+      )}
+      {reviewing && !teacher && (
+        <DepositReviewNotice flagged={!!t.flaggedAt} expired={reviewExpired} />
+      )}
       {teacher && unpaid && !expired && (
-        <p className="text-sm">손님이 입금 보고를 마치면 상담방을 열 수 있어요.</p>
+        <p className="text-sm">
+          손님의 입금 보고 후 운영자가 입금을 확인하면 상담방을 열 수 있어요.
+        </p>
       )}
       {t.state === "confirmed" && (
         <p className="text-sm">
@@ -844,7 +867,7 @@ function TicketCard({
         <p className="text-sm">
           {expired
             ? "기한이 지났어요. 이미 입금했다면 추가 이체 없이 고객센터에 문의해 주세요."
-            : "선생님이 수락했어요. 기한 안에 이체하고 입금 보고까지 마쳐 주세요."}
+            : "선생님이 수락했어요. 기한 안에 이체하고 입금 보고까지 마쳐 주세요. 운영자가 입금을 확인한 뒤 입장할 수 있어요."}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -860,7 +883,7 @@ function TicketCard({
                     t.label +
                     " · 30분 · " +
                     money(t.price) +
-                    "입니다. 손님이 5분 안에 입금 보고를 마치면 양쪽 모두 상담방에 입장할 수 있어요.",
+                    "입니다. 손님의 보고 기한은 5분이에요. 운영자가 입금을 확인한 후 입장할 수 있어요.",
                   confirm: "수락하기",
                   command: { action: "accept", ticket: t },
                 })

@@ -12,7 +12,7 @@ import {
 
 // Personal history intentionally excludes receipts, account details, provider keys and notes.
 export const paymentHistoryProjection =
-  "id,user_id,created_at,booking_date,booking_time,party_size,duration_min,status,price,payment_status,paid_at,cancelled_at,refund_amount,refunded_at,payment_environment,confirmation_basis,tarotists(name)";
+  "id,user_id,created_at,booking_date,booking_time,party_size,duration_min,status,price,payment_status,paid_at,deposit_reported_at,deposit_flagged_at,payment_route,cancelled_at,refund_amount,refunded_at,payment_environment,confirmation_basis,tarotists(name)";
 // Generated database types predate the existing payment-environment columns.
 // Keep the read adapter narrow and validate every returned row below.
 type HistoryRead = {

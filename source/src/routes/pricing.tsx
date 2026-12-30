@@ -49,8 +49,8 @@ function PricingPage() {
           </section>
         </div>
         <p className="text-center text-sm text-muted-foreground mt-8">
-          <span className="block mb-2">구독 요금제 준비 중</span>입금 보고 후 예약은 자동
-          확정됩니다. 이 처리는 은행의 실제 수취 확인과는 별개입니다.
+          <span className="block mb-2">구독 요금제 준비 중</span>입금 보고 후 운영자가 실제 입금
+          내역을 확인하면 예약이 확정됩니다. 확인 중에는 다시 이체하지 마세요.
         </p>
       </main>
       <SiteFooter />

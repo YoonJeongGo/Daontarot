@@ -85,7 +85,7 @@ export const teacherDayFn = createServerFn({ method: "POST" })
     const result = await supabase
       .from("bookings")
       .select(
-        "id,is_instant,payment_environment,reschedule_status,pending_reschedule_date,pending_reschedule_time,booking_date,booking_time,duration_min,party_size,price,status,tarotists!inner(id,user_id,is_active)",
+        "id,is_instant,payment_environment,payment_route,confirmation_basis,deposit_reported_at,deposit_flagged_at,reschedule_status,pending_reschedule_date,pending_reschedule_time,booking_date,booking_time,duration_min,party_size,price,status,tarotists!inner(id,user_id,is_active)",
         { count: "exact" },
       )
       .eq("tarotist_id", data.counselorId)
@@ -112,6 +112,10 @@ export const teacherDayFn = createServerFn({ method: "POST" })
         id,
         is_instant,
         payment_environment,
+        payment_route,
+        confirmation_basis,
+        deposit_reported_at,
+        deposit_flagged_at,
         reschedule_status,
         pending_reschedule_date,
         pending_reschedule_time,
@@ -125,6 +129,10 @@ export const teacherDayFn = createServerFn({ method: "POST" })
         id,
         is_instant,
         payment_environment,
+        payment_route,
+        confirmation_basis,
+        deposit_reported_at,
+        deposit_flagged_at,
         reschedule_status,
         pending_reschedule_date,
         pending_reschedule_time,

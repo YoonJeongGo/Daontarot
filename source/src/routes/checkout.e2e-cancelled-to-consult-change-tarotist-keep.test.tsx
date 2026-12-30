@@ -179,9 +179,9 @@ describe("E2E: 취소→새로 예약하기→상담사 변경 시 유효한 날
     expect(screen.getByRole("button", { name: "3명" })).toHaveAttribute("aria-pressed", "true");
 
     await waitFor(() => {
-      expect(screen.getByTestId("slot-13:00")).toBeInTheDocument();
+      expect(screen.getByTestId("slot-13:00")).toHaveAttribute("aria-pressed", "true");
     });
-    expect(screen.getByText(/다온 · 6\/3 13:00/)).toBeInTheDocument();
+    expect(screen.getByText(/다온 · 2026년 6\/3 13:00 \(한국 시간\)/)).toBeInTheDocument();
 
     // 상담사 변경 → 라온
     const secondCard = await screen.findByRole("button", {
@@ -200,7 +200,7 @@ describe("E2E: 취소→새로 예약하기→상담사 변경 시 유효한 날
       expect(slot.className).toContain("bg-gold/15");
     });
     // 요약은 새 상담사 이름으로 갱신되며 날짜·시간은 유지.
-    expect(screen.getByText(/라온 · 6\/3 13:00/)).toBeInTheDocument();
+    expect(screen.getByText(/라온 · 2026년 6\/3 13:00 \(한국 시간\)/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "3명" })).toHaveAttribute("aria-pressed", "true");
   });
 });

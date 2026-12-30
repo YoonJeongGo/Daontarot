@@ -1,3 +1,13 @@
+import {
+  acceptReport,
+  reportDeadline,
+  canReportDeposit,
+  depositReview,
+  refundLabel,
+  paidBooking,
+} from "@/lib/deposit-review";
+import { DepositReviewNotice, VerificationDeadline } from "@/components/deposit-review-notice";
+import { useDepositRefresh } from "@/hooks/use-deposit-refresh";
 import { ConsultRoomLink } from "@/components/consult-room-link";
 import { createFileRoute, Link, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -58,12 +68,18 @@ type BookingSummary = {
   party_size: number;
   duration_min: number;
   payment_status: string;
+  refund_amount?: number | null;
+  payment_route?: string;
+  confirmation_basis?: string;
+  deposit_reported_at?: string | null;
+  deposit_flagged_at?: string | null;
   status: string;
   depositor_name: string | null;
+  deposit_note?: string | null;
   paid_at: string | null;
 };
 
-const STEPS = ["예약 접수", "입금 보고", "결제 완료 · 예약 확정"] as const;
+const STEPS = ["입금 보고", "운영자 확인", "예약 확정"] as const;
 
 export function PaymentCheckoutPage() {
   const { user } = useAuth();
@@ -91,12 +107,15 @@ function PaymentCheckoutContent() {
   const [submitting, setSubmitting] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
   const startedRef = useRef(false);
+  const latestRead = useRef(0);
+  useDepositRefresh(user?.id, booking, setBooking);
 
   const loadBooking = async () => {
+    const request = ++latestRead.current;
     const { data: b, error: bErr } = await supabase
       .from("bookings")
       .select(
-        "id, is_instant, payment_due_at, price, booking_date, booking_time, party_size, duration_min, payment_status, status, depositor_name, paid_at",
+        "id, is_instant, payment_due_at, price, booking_date, booking_time, party_size, duration_min, payment_status, status, depositor_name, deposit_note, paid_at, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, refund_amount",
       )
       .eq("id", bookingId)
       .eq("user_id", user?.id ?? "")
@@ -104,7 +123,11 @@ function PaymentCheckoutContent() {
       .maybeSingle();
     if (bErr) throw new Error(`예약 조회 실패: ${bErr.message}`);
     if (!b) throw new Error("예약을 찾을 수 없어요"); // RLS로 본인 예약만 조회됨
-    if (active.current) setBooking(b as BookingSummary);
+    if (active.current && latestRead.current === request) {
+      setBooking((prev) =>
+        prev && !canReportDeposit(prev) && canReportDeposit(b) ? prev : (b as BookingSummary),
+      );
+    }
     return b as BookingSummary;
   };
 
@@ -125,6 +148,7 @@ function PaymentCheckoutContent() {
         if (!active.current) return;
         if (sErr) throw new Error(`계좌 정보 조회 실패: ${sErr.message}`);
         setSettings((s as PaymentSettings | null) ?? null);
+        setMemo(b.deposit_note ?? "");
         setDepositorName(b.depositor_name ?? p?.display_name ?? "");
       } catch (e) {
         if (!active.current) return;
@@ -152,7 +176,13 @@ function PaymentCheckoutContent() {
   }, [user, bookingId]);
 
   const submit = async () => {
-    if (!booking || requestInFlight.current) return;
+    if (
+      !booking ||
+      !canReportDeposit(booking) ||
+      !(reportDeadline(booking) > Date.now()) ||
+      requestInFlight.current
+    )
+      return;
     requestInFlight.current = true;
     setSubmitting(true);
     setReportError(null);
@@ -161,17 +191,18 @@ function PaymentCheckoutContent() {
         data: { bookingId: booking.id, depositorName, memo: memo || null },
       });
       if (!active.current) return;
-      await loadBooking();
-      if (!active.current) return;
+      ++latestRead.current;
+      setBooking((prev) => acceptReport(prev, res));
       toast.success(
-        res.alreadyReported
-          ? "이미 입금 보고가 반영된 예약이에요."
-          : "입금 보고가 접수되어 예약이 확정되었어요.",
+        res.paidAt
+          ? "실제 입금이 확인된 예약이에요."
+          : "입금 보고가 접수됐어요. 다시 이체하지 마세요.",
       );
     } catch (e) {
       if (!active.current) return;
       const message = e instanceof Error ? e.message : "입금 보고를 저장하지 못했어요";
-      setReportError(message);
+      setReportError(message + " 이미 이체했다면 추가 이체 없이 예약 상태를 확인해 주세요.");
+      void loadBooking().catch(() => {});
       toast.error(message);
     } finally {
       requestInFlight.current = false;
@@ -192,19 +223,22 @@ function PaymentCheckoutContent() {
   };
 
   const [now, setNow] = useState(Date.now);
+  const awaiting = !!booking && canReportDeposit(booking);
+  const review = booking && depositReview(booking);
+  const verifyBy =
+    review && booking?.is_instant
+      ? booking.booking_date + "T" + booking.booking_time + "+09:00"
+      : null;
   useEffect(() => {
-    if (!booking?.is_instant || booking.status !== "pending_payment") return;
+    if (!awaiting && !(booking?.is_instant && review)) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [booking?.is_instant, booking?.status]);
-  const overdue =
-    booking?.is_instant &&
-    booking.status === "pending_payment" &&
-    (!booking.payment_due_at || Date.parse(booking.payment_due_at) <= now);
-  const isPaid = booking?.payment_status === "paid";
+  }, [booking?.is_instant, awaiting, review]);
+  const overdue = booking && awaiting && !(reportDeadline(booking) > now);
+  const isPaid = !!booking && paidBooking(booking);
   const isCancelled = booking?.status === "cancelled";
   const isRefunded = booking?.payment_status === "refunded";
-  const step = !booking ? 0 : isPaid ? 2 : 1;
+  const step = isPaid ? 2 : review ? 1 : 0;
 
   return (
     <div className="min-h-screen bg-background">
@@ -297,15 +331,35 @@ function PaymentCheckoutContent() {
                     에 문의해 주세요.
                   </div>
                 ) : isCancelled || isRefunded ? (
-                  <p className="text-sm text-muted-foreground" data-testid="deposit-closed">
-                    {isRefunded
-                      ? "환불 처리된 예약이에요."
-                      : "취소된 예약이라 입금 보고를 할 수 없어요."}
-                  </p>
+                  <div className="space-y-2 text-sm" data-testid="deposit-closed">
+                    <p>
+                      {refundLabel(booking)
+                        ? `${refundLabel(booking)} · ${(booking.refund_amount ?? 0).toLocaleString("ko-KR")}원`
+                        : "취소된 예약이라 입금 보고를 할 수 없어요."}
+                    </p>
+                    {!isRefunded && booking.deposit_reported_at && !booking.paid_at && (
+                      <DepositReviewNotice cancelled flagged={!!booking.deposit_flagged_at} />
+                    )}
+                    <Link className="underline" to="/booking/$bookingId" params={{ bookingId }}>
+                      예약 상세 보기
+                    </Link>
+                  </div>
+                ) : review ? (
+                  <div className="space-y-2" data-testid="deposit-pending">
+                    <h2 className="font-semibold">{review}</h2>
+                    {verifyBy && <VerificationDeadline now={now} verifyBy={verifyBy} />}
+                    <DepositReviewNotice
+                      flagged={!!booking.deposit_flagged_at}
+                      expired={!!verifyBy && now >= Date.parse(verifyBy)}
+                    />
+                    <Button variant="outline" asChild>
+                      <Link to="/mypage">내 예약 보기</Link>
+                    </Button>
+                  </div>
                 ) : isPaid ? (
                   <div className="space-y-2" data-testid="deposit-confirmed">
                     <p className="flex items-center gap-2 text-sm font-medium text-primary">
-                      <CheckCircle2 className="h-4 w-4" /> 입금 보고가 반영되어 예약이 확정되었어요.
+                      <CheckCircle2 className="h-4 w-4" /> 입금이 확인되어 예약이 확정되었어요.
                     </p>
                     <p className="text-xs text-muted-foreground">
                       입금자명 {booking.depositor_name ?? "-"}
@@ -326,17 +380,21 @@ function PaymentCheckoutContent() {
                       </Button>
                     </div>
                   </div>
+                ) : !awaiting ? (
+                  <p role="alert">
+                    예약 상태를 확인하지 못했어요. 추가 이체 없이{" "}
+                    <Link className="underline" to="/support">
+                      고객센터
+                    </Link>
+                    에 문의해 주세요.
+                  </p>
                 ) : (
                   <>
                     {booking.is_instant && booking.payment_due_at ? (
                       <div className="space-y-2 rounded-xl border border-gold/40 p-3 text-sm">
                         <p className="font-medium">
                           입금 보고 마감까지{" "}
-                          {Math.max(
-                            0,
-                            Math.ceil((Date.parse(booking.payment_due_at) - now) / 1000),
-                          )}
-                          초
+                          {Math.max(0, Math.ceil((reportDeadline(booking) - now) / 1000))}초
                         </p>
                         <p>
                           입금 후 기한 안에 아래 보고를 마쳐 주세요. 마감이 임박했다면 새로 이체하지
@@ -394,7 +452,7 @@ function PaymentCheckoutContent() {
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label htmlFor="depositor-memo">메모 (선택)</Label>
+                        <Label htmlFor="depositor-memo">입금 메모 (선택)</Label>
                         <Textarea
                           id="depositor-memo"
                           value={memo}
@@ -431,9 +489,8 @@ function PaymentCheckoutContent() {
             </Card>
 
             <p className="mt-4 text-xs text-muted-foreground">
-              입금 후 위 버튼으로 보고하면 서비스의 결제 완료·예약 확정 상태와 관리자 알림에
-              반영됩니다. 고객의 입금 보고는 은행 수취 내역 검증과 별개입니다. 보고 내용은 관리자가
-              확인할 수 있습니다.
+              운영자가 실제 입금 내역을 확인하면 예약이 확정됩니다. 이미 이체했다면 다시 보내지
+              마세요.
             </p>
           </>
         )}

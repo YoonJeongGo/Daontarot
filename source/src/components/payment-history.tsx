@@ -1,3 +1,4 @@
+import { depositReview, refundLabel } from "@/lib/deposit-review";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -145,7 +146,7 @@ function HistoryItem({ item, query }: { item: PaymentHistoryItem; query: Payment
         <h3 className="min-w-0 max-w-full break-words font-semibold">
           {item.counselorName ?? "상담 예약"}
         </h3>
-        <span>{bookingLabels[item.status]}</span>
+        <span>{depositReview(item) || bookingLabels[item.status]}</span>
       </div>
       <p>
         {item.booking_date} {item.booking_time.slice(0, 5)} 상담
@@ -160,7 +161,7 @@ function HistoryItem({ item, query }: { item: PaymentHistoryItem; query: Payment
         </div>
         <div className="flex flex-wrap justify-between gap-2">
           <dt>결제 상태</dt>
-          <dd>{historyStatusLabels[item.payment_status]}</dd>
+          <dd>{depositReview(item) || historyStatusLabels[item.payment_status]}</dd>
         </div>
         <div className="flex flex-wrap justify-between gap-2">
           <dt>기록 구분</dt>
@@ -189,7 +190,9 @@ function HistoryItem({ item, query }: { item: PaymentHistoryItem; query: Payment
         <div className="flex flex-wrap justify-between gap-2">
           <dt>환불</dt>
           <dd>
-            {refundEvidenceLabel(item)}
+            {item.confirmation_basis === "bank_verified"
+              ? refundLabel(item) || refundEvidenceLabel(item)
+              : refundEvidenceLabel(item)}
             {item.refund_amount != null ? ` · ${item.refund_amount.toLocaleString("ko-KR")}원` : ""}
           </dd>
         </div>

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { runReportPayment, type ReportPaymentResult } from "./report-payment";
 
 // reportPaymentFn의 핵심 로직(runReportPayment)을 직접 호출하여
-// idempotency 동작과 응답 포맷({ok, bookingId, status, paidAt, depositorName, alreadyReported})을
+// idempotency 동작과 응답 포맷({ok, bookingId, status, reportedAt, paidAt, depositorName, alreadyReported})을
 // 보장하는 통합 테스트.
 //
 // Supabase 클라이언트는 in-memory fake로 대체합니다.
@@ -15,6 +15,7 @@ type BookingRow = {
   user_id: string;
   status: string;
   paid_at: string | null;
+  deposit_reported_at: string | null;
   depositor_name: string | null;
   memo: string | null;
 };
@@ -77,14 +78,17 @@ function makeFakeSupabase(state: { profiles: ProfileRow[]; bookings: BookingRow[
     rpc: async (name: string, args: Record<string, string>) => {
       expect(name).toBe("report_booking_deposit");
       const row = state.bookings.find((b) => b.id === args._booking_id)!;
-      const already_reported = !!row.paid_at;
+      const already_reported = !!row.paid_at || !!row.deposit_reported_at;
       if (!already_reported)
         Object.assign(row, {
-          paid_at: new Date().toISOString(),
+          deposit_reported_at: new Date().toISOString(),
           depositor_name: args._depositor_name,
-          status: "confirmed",
+          status: "pending_payment",
         });
-      return { data: [{ ...row, payment_status: "paid", already_reported }], error: null };
+      return {
+        data: [{ ...row, payment_status: row.paid_at ? "paid" : "unpaid", already_reported }],
+        error: null,
+      };
     },
   };
 }
@@ -106,6 +110,7 @@ function baseBooking(overrides: Partial<BookingRow> = {}): BookingRow {
     user_id: VALID_USER,
     status: "pending_payment",
     paid_at: null,
+    deposit_reported_at: null,
     depositor_name: null,
     memo: null,
     ...overrides,
@@ -117,6 +122,7 @@ const RESPONSE_KEYS = [
   "bookingId",
   "status",
   "paidAt",
+  "reportedAt",
   "depositorName",
   "alreadyReported",
 ] as const;
@@ -126,7 +132,7 @@ function assertResponseShape(res: ReportPaymentResult) {
   expect(res.ok).toBe(true);
   expect(typeof res.bookingId).toBe("string");
   expect(typeof res.status).toBe("string");
-  expect(typeof res.paidAt).toBe("string");
+  expect(typeof (res.paidAt ?? res.reportedAt)).toBe("string");
   expect(typeof res.depositorName).toBe("string");
   expect(typeof res.alreadyReported).toBe("boolean");
 }
@@ -145,13 +151,12 @@ describe("runReportPayment — response format + idempotency", () => {
     expect(res.alreadyReported).toBe(false);
     expect(res.bookingId).toBe(VALID_BOOKING);
     expect(res.depositorName).toBe("홍길동");
-    expect(res.status).toBe("confirmed");
-    expect(res.paidAt).toBeTruthy();
-
-    // DB에 paid_at이 실제로 기록되어야 한다.
+    expect(res.status).toBe("pending_payment");
+    expect(res.paidAt).toBeNull();
+    expect(state.bookings[0].deposit_reported_at).toBe(res.reportedAt);
     expect(state.bookings[0].paid_at).toBe(res.paidAt);
     expect(state.bookings[0].depositor_name).toBe("홍길동");
-    expect(state.bookings[0].status).toBe("confirmed");
+    expect(state.bookings[0].status).toBe("pending_payment");
   });
 
   it("이미 보고된 예약: 재호출 시 alreadyReported=true, 기존 paidAt/status를 그대로 반환한다", async () => {
@@ -184,12 +189,12 @@ describe("runReportPayment — response format + idempotency", () => {
     expect(state.bookings[0].paid_at).toBe(existingPaidAt);
   });
 
-  it("동시 호출(idempotency): 두 번째 호출도 동일한 paidAt과 alreadyReported=true를 받는다", async () => {
+  it("동시 호출(idempotency): 두 번째 호출도 동일한 reportedAt과 alreadyReported=true를 받는다", async () => {
     const state = { profiles: [baseProfile()], bookings: [baseBooking()] };
     const supabase = makeFakeSupabase(state);
 
     // 두 요청을 거의 동시에 보냄 — fake supabase는 순차 처리되지만
-    // 두 번째 호출은 첫 번째가 paid_at을 채운 상태에서 들어옵니다.
+    // 두 번째 호출은 첫 번째가 deposit_reported_at을 채운 상태에서 들어옵니다.
     const [first, second] = await Promise.all([
       runReportPayment(
         { supabase, userId: VALID_USER },
@@ -204,12 +209,47 @@ describe("runReportPayment — response format + idempotency", () => {
     assertResponseShape(first);
     assertResponseShape(second);
 
-    // 두 결과의 paidAt이 동일해야 한다(중복 갱신 없음).
-    expect(first.paidAt).toBe(second.paidAt);
+    expect(first.reportedAt).toBe(second.reportedAt);
+    expect(second.paidAt).toBeNull();
     // 둘 중 하나는 신규(false), 다른 하나는 이미보고(true).
     expect([first.alreadyReported, second.alreadyReported].sort()).toEqual([false, true]);
-    // DB에는 paid_at이 한 번만 기록되어 있어야 한다.
-    expect(state.bookings[0].paid_at).toBe(first.paidAt);
+    expect(state.bookings[0].deposit_reported_at).toBe(first.reportedAt);
+    expect(state.bookings[0].paid_at).toBeNull();
+  });
+
+  it.each([
+    { deposit_reported_at: null },
+    { deposit_reported_at: "invalid" },
+    { deposit_reported_at: "2026-12-30" },
+    { payment_status: "paid" },
+    { status: "confirmed" },
+    { paid_at: "2026-12-30T11:30:00Z" },
+    {
+      status: "confirmed",
+      payment_status: "paid",
+      paid_at: "2026-12-30T11:30:00Z",
+      already_reported: false,
+    },
+  ])("거짓 확정과 잘못된 보고 응답을 거부한다 %j", async (patch) => {
+    const supabase = makeFakeSupabase({ profiles: [baseProfile()], bookings: [baseBooking()] });
+    const rpc = async () => ({
+      data: [
+        {
+          ...baseBooking(),
+          deposit_reported_at: "2026-12-30T11:20:00Z",
+          payment_status: "unpaid",
+          already_reported: false,
+          ...patch,
+        },
+      ],
+      error: null,
+    });
+    await expect(
+      runReportPayment(
+        { supabase: { ...supabase, rpc }, userId: VALID_USER },
+        { bookingId: VALID_BOOKING, depositorName: "홍길동" },
+      ),
+    ).rejects.toThrow("입금 보고 결과를 확인하지 못했어요");
   });
 
   it("취소된 예약: 입금 보고를 거부한다", async () => {

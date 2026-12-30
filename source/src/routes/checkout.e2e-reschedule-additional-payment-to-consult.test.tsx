@@ -6,11 +6,11 @@ import { installRouteHarness, makeSupabaseClient, makeRouterModule } from "@/tes
  * E2E: 재예약(reschedule)으로 인해 /checkout 에서 추가 결제를 완료한 뒤
  * 사용자가 /consult 로 되돌아가는 흐름.
  *
- *  1) 결제가 최종 확정(alreadyReported=false, status="confirmed")되는 경우
+ *  1) 결제가 최종 확정(alreadyReported=true, status="confirmed")되는 경우
  *  2) 이미 접수되어 관리자 승인 대기 중(alreadyReported=true,
  *     status="pending_payment") 인 경우
  *
- *  두 시나리오 모두 성공 토스트와 함께 /consult(tarotistId 유지) 로 이동해야 한다.
+ *  입금 확인 중에는 상태를 조회할 수 있도록 현재 화면을 유지한다.
  */
 
 const toastSuccess = vi.fn();
@@ -125,32 +125,6 @@ describe("E2E: 재예약 추가 결제 성공 → /consult 복귀", () => {
       status: "confirmed",
       paidAt: "2099-01-01T00:00:00Z",
       depositorName: "홍길동",
-      alreadyReported: false,
-    });
-
-    await mountCheckoutWithReschedule();
-    await submitDeposit();
-
-    await waitFor(() => {
-      expect(reportPaymentMock).toHaveBeenCalledTimes(1);
-      expect(navigateMock).toHaveBeenCalledWith({
-        to: "/consult",
-        search: { tarotistId },
-      });
-    });
-    expect(toastSuccess.mock.calls.some((c) => String(c[0]).includes("재예약 결제가 완료"))).toBe(
-      true,
-    );
-    expect(toastError).not.toHaveBeenCalled();
-  });
-
-  it("결제가 이미 접수돼 관리자 승인 대기 중이면 안내 토스트 후 /consult 로 이동한다", async () => {
-    reportPaymentMock.mockResolvedValueOnce({
-      ok: true,
-      bookingId,
-      status: "pending_payment",
-      paidAt: "2099-01-01T00:00:00Z",
-      depositorName: "홍길동",
       alreadyReported: true,
     });
 
@@ -164,11 +138,31 @@ describe("E2E: 재예약 추가 결제 성공 → /consult 복귀", () => {
         search: { tarotistId },
       });
     });
-    expect(
-      toastSuccess.mock.calls.some((c) =>
-        String(c[0]).includes("입금 보고 후 자동으로 예약이 확정"),
-      ),
-    ).toBe(true);
+    expect(toastSuccess.mock.calls.some((c) => String(c[0]).includes("재예약이 확정"))).toBe(true);
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("결제가 이미 접수돼 운영자 확인 중이면 입금 보고를 차단하고 대기한다", async () => {
+    reportPaymentMock.mockResolvedValueOnce({
+      ok: true,
+      bookingId,
+      status: "pending_payment",
+      paidAt: null,
+      reportedAt: "2099-01-01T00:00:00Z",
+      depositorName: "홍길동",
+      alreadyReported: true,
+    });
+
+    await mountCheckoutWithReschedule();
+    await submitDeposit();
+
+    await waitFor(() => {
+      expect(reportPaymentMock).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText("입금 확인 중")).toBeVisible();
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "입금 완료 보고" })).toBeNull();
+    expect(screen.queryByText("결제 확정 완료")).toBeNull();
     expect(toastError).not.toHaveBeenCalled();
   });
 });

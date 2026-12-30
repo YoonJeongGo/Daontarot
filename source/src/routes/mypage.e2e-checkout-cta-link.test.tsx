@@ -9,7 +9,7 @@ import { makeAuthModule, makeRouterModule } from "@/test/route-harness";
  * 를 생성하는지 검증한다. 여러 booking 이 동시에 노출되어도 각 카드가
  * 자기 booking 의 id 만을 링크에 포함해야 한다.
  *
- * 입금 보고는 자동 확정 정책이다. paid_at 이 채워진 과거 pending_payment
+ * 입금 보고는 수취 확인과 구분된다. paid_at 이 채워진 과거 pending_payment
  * 데이터에도 입금을 다시 보고하도록 유도하는 CTA 가 노출되지 않는다.
  */
 
@@ -240,7 +240,7 @@ describe("/mypage — 입금 보고 CTA 링크가 저장된 bookingId 기준으�
     }
   });
 
-  it("paid_at 이 있는 과거 booking 은 결제 완료로 표시하고 CTA 는 노출하지 않음", async () => {
+  it("paid_at 만 있고 확정되지 않은 booking 은 중복 이체를 막고 확인 중으로 표시", async () => {
     const paidId = "dddddddd-dddd-dddd-dddd-dddddddddddd";
     const unpaidId = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
     await renderMyPage([
@@ -252,7 +252,7 @@ describe("/mypage — 입금 보고 CTA 링크가 저장된 bookingId 기준으�
     expect(hrefs).toEqual([`/payments/checkout?bookingId=${unpaidId}`]);
     // paid_at 이 있는 booking 의 id 는 어떤 CTA href 에도 들어가면 안 된다.
     expect(hrefs.some((h) => h?.includes(paidId))).toBe(false);
-    expect(document.body.textContent).toContain("결제 완료");
-    expect(document.body.textContent).not.toContain("입금 확인 중");
+    expect(document.body.textContent).toContain("입금 확인 중");
+    expect(document.body.textContent).not.toContain("결제 완료");
   });
 });

@@ -1,3 +1,13 @@
+import {
+  acceptReport,
+  reportDeadline,
+  canReportDeposit,
+  depositReview,
+  refundLabel,
+  paidBooking,
+} from "@/lib/deposit-review";
+import { DepositReviewNotice } from "@/components/deposit-review-notice";
+import { useDepositRefresh } from "@/hooks/use-deposit-refresh";
 import { ConsultRoomLink } from "@/components/consult-room-link";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { safeActionError } from "@/lib/action-error";
@@ -80,6 +90,7 @@ export const Route = createFileRoute("/checkout")({
 
 type Booking = {
   payment_environment?: "live" | "simulation" | "provider_test";
+  payment_due_at?: string | null;
   payment_route?: string;
   confirmation_basis?: string;
   id: string;
@@ -91,7 +102,10 @@ type Booking = {
   party_size: number;
   status: string;
   depositor_name: string | null;
-  memo: string | null;
+  deposit_reported_at?: string | null;
+  deposit_flagged_at?: string | null;
+  payment_status?: string;
+  deposit_note: string | null;
   paid_at: string | null;
   tarotist_id: string | null;
   refund_amount?: number | null;
@@ -141,6 +155,13 @@ function CheckoutContent() {
 
   const [loading, setLoading] = useState(true);
   const [booking, setBooking] = useState<Booking | null>(null);
+  useDepositRefresh(userId, booking, setBooking);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!booking || !canReportDeposit(booking)) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [booking]);
   const [settings, setSettings] = useState<PaymentSettings | null>(null);
   const [depositor, setDepositor] = useState("");
   const [memo, setMemo] = useState("");
@@ -208,7 +229,7 @@ function CheckoutContent() {
         supabase
           .from("bookings")
           .select(
-            "id, is_instant, booking_date, booking_time, price, duration_min, party_size, status, depositor_name, memo, paid_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, payment_environment, payment_route, confirmation_basis, tarotists ( name, title )",
+            "id, is_instant, payment_due_at, booking_date, booking_time, price, duration_min, party_size, status, depositor_name, deposit_note, paid_at, payment_status, deposit_reported_at, deposit_flagged_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, payment_environment, payment_route, confirmation_basis, tarotists ( name, title )",
           )
           .eq("id", bookingId)
           .eq("user_id", userId)
@@ -226,7 +247,7 @@ function CheckoutContent() {
         const row = bRes.data as unknown as Booking;
         setBooking(row);
         setDepositor(row.depositor_name ?? "");
-        setMemo(row.memo ?? "");
+        setMemo(row.deposit_note ?? "");
       }
       if (sRes.data) setSettings(sRes.data as PaymentSettings);
       setLoading(false);
@@ -289,7 +310,7 @@ function CheckoutContent() {
   }, [userId]);
 
   // 결제-예약 실시간 동기화: 관리자가 입금을 확인하거나(`status: confirmed`)
-  // 다른 디바이스에서 입금 보고(`paid_at`)가 들어오면 즉시 UI에 반영합니다.
+  // 다른 디바이스에서 입금 보고가 들어오면 즉시 UI에 반영합니다.
   useEffect(() => {
     if (!userId || !bookingId) return;
     let subscribed = true;
@@ -308,8 +329,8 @@ function CheckoutContent() {
           const next = payload.new as Partial<Booking> | null;
           if (!next) return;
           setBooking((prev) => (prev ? ({ ...prev, ...next } as Booking) : prev));
-          if (next.status === "confirmed" && next.paid_at) {
-            toast.success("입금 보고가 반영되어 예약이 확정되었습니다.");
+          if (next.status === "confirmed" && paidBooking({ ...next, status: next.status })) {
+            toast.success("입금이 확인되어 예약이 확정되었습니다.");
           } else if (next.status === "cancelled") {
             toast.error("예약이 취소되었습니다.");
           }
@@ -396,7 +417,8 @@ function CheckoutContent() {
   };
 
   const saveDepositor = async () => {
-    if (!booking) return;
+    if (!booking || saving || !canReportDeposit(booking) || !(reportDeadline(booking) > Date.now()))
+      return;
     const trimmed = depositor.trim();
     if (trimmed.length < 1 || trimmed.length > 30) {
       toast.error("입금자명을 1~30자로 입력해주세요");
@@ -457,33 +479,15 @@ function CheckoutContent() {
     }
     if (!active.current) return;
     setSaving(false);
-    // 서버가 돌려준 정규화된 응답(status/paidAt/depositorName)을 그대로 반영합니다.
-    setBooking({
-      ...booking,
-      depositor_name: res.depositorName,
-      memo: trimmedMemo || null,
-      paid_at: res.paidAt,
-      status: res.status,
-    });
-    // 재예약(reschedule) 로 인해 다시 결제가 필요했던 흐름에서는
-    // 결제 완료 후 상담 예약 화면(/consult)으로 되돌아간다.
-    // 그 외 일반 예약 결제 흐름은 기존과 동일하게 /mypage 로 이동한다.
-    const rescheduleFlow = reschedule === true;
-    if (res.alreadyReported) {
-      toast.success(
-        res.status === "confirmed"
-          ? rescheduleFlow
-            ? "재예약이 확정되었습니다."
-            : "이미 입금 보고가 반영되어 예약이 확정된 상태입니다."
-          : rescheduleFlow
-            ? "재예약 결제가 접수되었습니다. 입금 보고 후 자동으로 예약이 확정됩니다."
-            : "이미 입금 완료 보고가 접수되어 있어요. 예약 상태를 다시 확인해주세요.",
-      );
-    } else {
-      toast.success(
-        rescheduleFlow ? "재예약 결제가 완료되었습니다." : "결제가 완료되어 예약이 확정되었습니다.",
-      );
+    setBooking((prev) => acceptReport(prev, res));
+    if (!res.paidAt) {
+      toast.success("입금 보고가 접수됐어요. 운영자가 확인할 때까지 다시 이체하지 마세요.");
+      return;
     }
+    const rescheduleFlow = reschedule === true;
+    toast.success(
+      rescheduleFlow ? "재예약이 확정되었습니다." : "입금이 확인되어 예약이 확정되었습니다.",
+    );
     if (rescheduleFlow) {
       navigate({
         to: "/consult",
@@ -497,7 +501,7 @@ function CheckoutContent() {
   const cancel = useCancelBooking({
     analyticsSource: "checkout",
     refetchSelect:
-      "id, is_instant, booking_date, booking_time, price, duration_min, party_size, status, depositor_name, memo, paid_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, tarotists ( name, title )",
+      "id, is_instant, payment_due_at, booking_date, booking_time, price, duration_min, party_size, status, depositor_name, deposit_note, paid_at, payment_status, deposit_reported_at, deposit_flagged_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, payment_route, confirmation_basis, tarotists ( name, title )",
     onOptimisticUpdate: (_id, result) => {
       if (!active.current || !booking) return;
       setBooking({
@@ -653,18 +657,17 @@ function CheckoutContent() {
     return `${dt.getMonth() + 1}월 ${dt.getDate()}일 (${days[dt.getDay()]})`;
   };
 
-  // 결제 진행 상태 — 입금 보고(`paid_at`) 여부와 status를 조합해
+  // 결제 진행 상태 — 입금 보고, 실제 입금 확인, 취소를 구분해
   // 단계별 안내 배너를 결정합니다.
   const paymentStage: "awaiting_deposit" | "verifying" | "confirmed" | "cancelled" = (() => {
     if (!booking) return "awaiting_deposit";
-    if (booking.status === "cancelled") return "cancelled";
-    if (booking.status === "confirmed" || booking.status === "completed") return "confirmed";
-    if (booking.paid_at) return "verifying";
-    return "awaiting_deposit";
+    if (booking.status === "cancelled" || booking.payment_status === "refunded") return "cancelled";
+    if (paidBooking(booking)) return "confirmed";
+    return canReportDeposit(booking) ? "awaiting_deposit" : "verifying";
   })();
 
-  // 입금 보고 여부 — 취소 시 환불 안내 분기에 사용됩니다.
-  const wasPaid = !!booking?.paid_at;
+  // 실제 수취 확인 여부에 따라 환불 상태를 표시합니다.
+  const wasPaid = !!booking?.paid_at || !!(booking && refundLabel(booking));
   // 단계 인디케이터에 사용할 활성 인덱스
   // 0: 입금 대기, 1: 입금 확인 중, 2: 예약 확정
   const activeStepIndex = paymentStage === "confirmed" ? 2 : paymentStage === "verifying" ? 1 : 0;
@@ -697,20 +700,43 @@ function CheckoutContent() {
     );
   }
 
+  if (canReportDeposit(booking) && !(reportDeadline(booking) > now)) {
+    return (
+      <div>
+        <SiteHeader />
+        <main className="container mx-auto max-w-xl space-y-5 px-4 py-10">
+          <h1 className="text-2xl">입금 보고 기한이 지났어요</h1>
+          <p>이미 이체했다면 다시 보내지 말고 고객센터에 입금 내역을 알려 주세요.</p>
+          <Button asChild variant="outline">
+            <Link to="/support" search={{ topic: "booking" }}>
+              고객센터 문의
+            </Link>
+          </Button>
+          <Button asChild variant="ghost">
+            <Link to="/mypage">내 예약 확인</Link>
+          </Button>
+        </main>
+        <SiteFooter />
+      </div>
+    );
+  }
+
   if (booking.is_instant)
     return (
       <div>
         <SiteHeader />
         <main className="container mx-auto max-w-xl space-y-5 px-4 py-10">
           <h1 className="text-2xl">실시간 상담</h1>
-          {booking.status === "pending_payment" ? (
+          {paymentStage === "verifying" ? (
+            <DepositReviewNotice flagged={!!booking.deposit_flagged_at} />
+          ) : paymentStage === "awaiting_deposit" ? (
             <Button variant="gold" asChild>
               <Link to="/payments/checkout" search={{ bookingId: booking.id }}>
                 입금 안내 · 보고
               </Link>
             </Button>
           ) : (
-            booking.status !== "cancelled" && (
+            paymentStage === "confirmed" && (
               <ConsultRoomLink bookingId={booking.id} archived={booking.status === "completed"} />
             )
           )}
@@ -742,15 +768,17 @@ function CheckoutContent() {
       <SiteHeader />
 
       <main className="flex-1 container mx-auto px-4 py-12 max-w-3xl">
-        <div className="mb-5 space-y-3">
-          <Button variant="outline" onClick={() => setShowPolicy((v) => !v)}>
-            상담 시간·인원 변경의 차액 검토 {showPolicy ? "닫기" : "열기"}
-          </Button>
-          {showPolicy && (
-            <BookingPolicyActions key={`policy-${booking.id}`} bookingId={booking.id} />
-          )}
-        </div>
-        {import.meta.env.DEV && (
+        {paymentStage !== "verifying" && (
+          <div className="mb-5 space-y-3">
+            <Button variant="outline" onClick={() => setShowPolicy((v) => !v)}>
+              상담 시간·인원 변경의 차액 검토 {showPolicy ? "닫기" : "열기"}
+            </Button>
+            {showPolicy && (
+              <BookingPolicyActions key={`policy-${booking.id}`} bookingId={booking.id} />
+            )}
+          </div>
+        )}
+        {import.meta.env.DEV && paymentStage === "awaiting_deposit" && (
           <div className="mb-5 space-y-3">
             <Button variant="outline" onClick={() => setShowSandbox((v) => !v)}>
               격리 결제 테스트 {showSandbox ? "닫기" : "열기"}
@@ -768,8 +796,8 @@ function CheckoutContent() {
           <p className="text-xs tracking-[0.3em] text-gold mb-3">PAYMENT</p>
           <h1 className="font-display text-4xl font-semibold mb-3">입금 안내</h1>
           <p className="text-muted-foreground">
-            아래 계좌로 입금 후 입금자명을 등록해주세요. 입금 보고 후 자동으로 예약이 확정됩니다.
-            은행 수취 내역을 검증하는 절차는 아닙니다.
+            입금 보고 후 운영자가 실제 입금을 확인하면 예약이 확정됩니다. 이미 이체했다면 다시
+            보내지 마세요.
           </p>
         </div>
 
@@ -787,7 +815,12 @@ function CheckoutContent() {
                   tone: "destructive" as const,
                 },
                 {
-                  label: wasPaid ? "송금 확인 필요" : "종료",
+                  label:
+                    booking.payment_status === "refunded"
+                      ? "환불 완료"
+                      : wasPaid
+                        ? "송금 확인 필요"
+                        : "종료",
                   done: false,
                   tone: "destructive" as const,
                 },
@@ -871,17 +904,21 @@ function CheckoutContent() {
                   ? "결제 확정 완료"
                   : paymentStage === "cancelled"
                     ? "취소된 예약입니다"
-                    : "입금 확인 중"}
+                    : (depositReview(booking) ?? "결제 상태 확인 중")}
               </p>
-              <p className="text-muted-foreground">
-                {paymentStage === "confirmed"
-                  ? "입금 보고가 반영되어 예약이 확정되었습니다. 마이페이지에서 일정을 확인하세요."
-                  : paymentStage === "cancelled"
-                    ? wasPaid
-                      ? "이 예약은 취소되었습니다. 환불 정보와 실제 송금 여부를 확인해주세요."
-                      : "이 예약은 취소되어 더 이상 결제를 진행할 수 없습니다."
-                    : `입금 완료 보고가 접수되었습니다${booking.depositor_name ? ` (입금자명: ${booking.depositor_name})` : ""}. 입금 보고 후 자동으로 예약이 확정됩니다.`}
-              </p>
+              {paymentStage === "verifying" ? (
+                <DepositReviewNotice flagged={!!booking.deposit_flagged_at} />
+              ) : (
+                <p className="text-muted-foreground">
+                  {paymentStage === "confirmed"
+                    ? "입금이 확인되어 예약이 확정되었습니다. 마이페이지에서 일정을 확인하세요."
+                    : refundLabel(booking)
+                      ? `${refundLabel(booking)} · ${(booking.refund_amount ?? 0).toLocaleString("ko-KR")}원`
+                      : wasPaid
+                        ? "이 예약은 취소되었습니다. 환불 정보와 실제 송금 여부를 확인해주세요."
+                        : "이 예약은 취소되어 더 이상 결제를 진행할 수 없습니다."}
+                </p>
+              )}
               {paymentStage === "confirmed" && (
                 <ul className="mt-3 space-y-1 text-xs text-muted-foreground list-disc list-inside">
                   <li>
@@ -900,14 +937,20 @@ function CheckoutContent() {
                 <ul className="mt-3 space-y-1 text-xs text-muted-foreground list-disc list-inside">
                   {wasPaid ? (
                     <>
-                      <li>{REFUND_TIMING_NOTICE}</li>
+                      {booking.payment_status !== "refunded" && <li>{REFUND_TIMING_NOTICE}</li>}
                       <li>
                         환불 계좌 안내가 필요하시면 카카오톡 채널{" "}
                         <span className="text-gold">@다온신타로</span>로 연락해주세요.
                       </li>
                     </>
                   ) : (
-                    <li>입금 전 단계에서 취소되어 추가 환불 절차는 없습니다.</li>
+                    <li>
+                      {booking.deposit_reported_at ? (
+                        <DepositReviewNotice cancelled flagged={!!booking.deposit_flagged_at} />
+                      ) : (
+                        "입금 전 단계에서 취소되어 추가 환불 절차는 없습니다."
+                      )}
+                    </li>
                   )}
                   <li>새 일정으로 다시 예약하시려면 아래 ‘새로 예약하기’ 버튼을 이용해주세요.</li>
                 </ul>
@@ -1116,7 +1159,7 @@ function CheckoutContent() {
         </section>
 
         {/* 계좌 안내 */}
-        {paymentStage === "cancelled" ? null : settings ? (
+        {paymentStage !== "awaiting_deposit" ? null : settings ? (
           <section className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-6 mb-6">
             <h2 className="font-display text-lg font-semibold mb-4 flex items-center gap-2">
               <Landmark className="h-5 w-5 text-gold" />
@@ -1162,7 +1205,7 @@ function CheckoutContent() {
         )}
 
         {/* 프로필(이름·연락처) 입력 — 취소된 예약에서는 노출하지 않습니다. */}
-        {paymentStage !== "cancelled" && (
+        {paymentStage === "awaiting_deposit" && (
           <section
             data-testid="checkout-profile-section"
             className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-6 mb-6"
@@ -1274,7 +1317,7 @@ function CheckoutContent() {
               />
             </div>
             <div>
-              <Label htmlFor="memo">메모 (선택)</Label>
+              <Label htmlFor="memo">입금 메모 (선택)</Label>
               <Textarea
                 id="memo"
                 value={memo}
@@ -1301,7 +1344,7 @@ function CheckoutContent() {
               {paymentStage === "confirmed"
                 ? "결제 확정됨"
                 : paymentStage === "verifying"
-                  ? "입금 확인 중"
+                  ? "입금 보고 접수됨"
                   : paymentStage === "cancelled"
                     ? "취소된 예약"
                     : "입금 완료 보고"}
@@ -1356,7 +1399,8 @@ function CheckoutContent() {
                   </Button>
                 </>
               )}
-              {(paymentStage === "awaiting_deposit" || paymentStage === "verifying") &&
+              {(paymentStage === "awaiting_deposit" || paymentStage === "confirmed") &&
+                booking.status !== "completed" &&
                 (() => {
                   const hours = booking ? getHoursUntilStart(booking) : Infinity;
                   const canCancel = hours >= 24;
@@ -1387,7 +1431,7 @@ function CheckoutContent() {
               <Sparkles className="h-3 w-3 text-gold" />
               {paymentStage === "cancelled"
                 ? "이 예약은 취소되었습니다. 새 예약을 진행해 주세요."
-                : "입금 보고 후 마이페이지의 예약 상태가 '확정'으로 변경됩니다."}
+                : "운영자가 실제 입금을 확인한 뒤 예약이 확정됩니다."}
             </p>
           </div>
         </section>

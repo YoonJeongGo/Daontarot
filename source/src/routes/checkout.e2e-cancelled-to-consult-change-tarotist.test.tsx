@@ -214,7 +214,7 @@ describe("E2E: 취소된 예약 → 새로 예약하기 → 상담사 변경 시
 
     // 2) Prefilled date/time slots are visible and selected.
     await waitFor(() => {
-      expect(screen.getByTestId("slot-13:00")).toBeInTheDocument();
+      expect(screen.getByTestId("slot-13:00")).toHaveAttribute("aria-pressed", "true");
     });
     const slot = screen.getByTestId("slot-13:00");
     expect(slot.className).toContain("border-gold");
@@ -222,7 +222,7 @@ describe("E2E: 취소된 예약 → 새로 예약하기 → 상담사 변경 시
     expect(slot.className).toContain("text-gold");
 
     // 3) Booking summary shows the restored selection.
-    expect(screen.getByText(/다온 · 6\/3 13:00/)).toBeInTheDocument();
+    expect(screen.getByText(/다온 · 2026년 6\/3 13:00 \(한국 시간\)/)).toBeInTheDocument();
 
     // ===== Step 3: change tarotist =====
     const secondCard = await screen.findByRole("button", {
@@ -243,8 +243,10 @@ describe("E2E: 취소된 예약 → 새로 예약하기 → 상담사 변경 시
 
     // 6) Booking summary is removed because date/time were reset.
     await waitFor(() => {
-      expect(screen.queryByText(/다온 · 6\/3 13:00/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/다온 · 2026년 6\/3 13:00 \(한국 시간\)/)).not.toBeInTheDocument();
     });
+
+    expect(screen.queryByRole("button", { name: "예약 접수하기" })).not.toBeInTheDocument();
 
     // 7) The slot grid for the new tarotist renders with its own availability,
     //    but no date is selected yet so only the date grid is shown.

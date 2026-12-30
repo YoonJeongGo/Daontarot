@@ -13,6 +13,8 @@ DECLARE
   ops_id uuid := '10000000-0000-4000-8000-000000000006';
   booking_id uuid := '30000000-0000-4000-8000-000000000001';
   actor uuid; fn text; n bigint; denied boolean;
+  cash boolean:=to_regclass('private.cash_evidence') IS NOT NULL;
+  reported boolean; amount integer;
 BEGIN
   IF current_setting('app.test_fixture',true) IS DISTINCT FROM 'daon-synthetic-v1' THEN
     RAISE EXCEPTION 'BLOCKED: isolated synthetic fixture marker is required';
@@ -30,6 +32,11 @@ BEGIN
     'public.set_booking_cancel_reason(uuid,text)','public.set_booking_payment_status(uuid,text,integer,text)',
     'public.cancel_booking(uuid)','public.decide_booking_reschedule(uuid,boolean)'
   ] LOOP
+    IF cash AND fn='public.set_booking_payment_status(uuid,text,integer,text)' THEN
+      IF has_function_privilege('anon',fn,'EXECUTE') OR has_function_privilege('service_role',fn,'EXECUTE')
+        OR has_function_privilege('authenticated',fn,'EXECUTE') THEN RAISE EXCEPTION 'Direct payment override granted'; END IF;
+      CONTINUE;
+    END IF;
     IF has_function_privilege('anon',fn,'EXECUTE') OR has_function_privilege('service_role',fn,'EXECUTE')
       OR NOT has_function_privilege('authenticated',fn,'EXECUTE') THEN RAISE EXCEPTION 'Incorrect execution grant: %',fn; END IF;
   END LOOP;
@@ -46,7 +53,9 @@ BEGIN
       BEGIN PERFORM public.set_booking_cancel_reason(booking_id,'synthetic'); EXCEPTION WHEN raise_exception THEN denied := SQLERRM='관리자만 취소 사유를 입력할 수 있습니다'; END;
       IF NOT denied THEN RAISE EXCEPTION 'Non-admin cancellation reason write accepted'; END IF;
       denied := false;
-      BEGIN PERFORM public.set_booking_payment_status(booking_id,'paid',NULL,NULL); EXCEPTION WHEN raise_exception THEN denied := SQLERRM='관리자만 결제 상태를 변경할 수 있습니다'; END;
+      BEGIN PERFORM public.set_booking_payment_status(booking_id,'paid',NULL,NULL); EXCEPTION
+        WHEN insufficient_privilege THEN denied:=cash;
+        WHEN raise_exception THEN denied := SQLERRM='관리자만 결제 상태를 변경할 수 있습니다'; END;
       IF NOT denied THEN RAISE EXCEPTION 'Non-admin payment write accepted'; END IF;
       denied := false;
       BEGIN INSERT INTO public.user_roles(user_id,role) VALUES(actor,'admin') ON CONFLICT DO NOTHING; EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
@@ -54,7 +63,7 @@ BEGIN
     END IF;
     IF actor <> customer_a THEN
       denied := false;
-      BEGIN PERFORM public.report_booking_deposit(booking_id,'synthetic',NULL); EXCEPTION WHEN raise_exception THEN denied := SQLERRM='본인 예약만 입금 보고할 수 있습니다'; END;
+      BEGIN PERFORM public.report_booking_deposit(booking_id,'synthetic',NULL); EXCEPTION WHEN raise_exception OR insufficient_privilege THEN denied := SQLERRM='본인 예약만 입금 보고할 수 있습니다'; END;
       IF NOT denied THEN RAISE EXCEPTION 'Foreign deposit report accepted'; END IF;
     END IF;
     RESET ROLE;
@@ -68,9 +77,25 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',customer_a::text,true);
   SET LOCAL ROLE authenticated;
   denied := false;
-  BEGIN UPDATE public.bookings SET paid_at=now(),status='confirmed' WHERE id=booking_id; EXCEPTION WHEN raise_exception THEN denied := true; END;
+  BEGIN UPDATE public.bookings SET paid_at=now(),status='confirmed' WHERE id=booking_id; EXCEPTION WHEN raise_exception OR insufficient_privilege THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'Owner bypassed payment RPC'; END IF;
   PERFORM public.report_booking_deposit(booking_id,'synthetic',NULL);
+  IF cash THEN
+    SELECT deposit_reported_at IS NOT NULL AND paid_at IS NULL AND status='pending_payment' AND payment_status='unpaid',price
+      INTO reported,amount FROM public.bookings WHERE id=booking_id;
+    IF reported IS NOT TRUE THEN RAISE EXCEPTION 'Deposit report bypassed bank verification'; END IF;
+    denied:=false;
+    BEGIN PERFORM public.review_cash_booking(customer_a,booking_id,'verify',amount,'SYNTHETIC-TEST',true);
+      EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+    IF NOT denied THEN RAISE EXCEPTION 'Customer accepted own deposit'; END IF;
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.sub',admin_id::text,true);
+    SET LOCAL ROLE authenticated;
+    PERFORM public.review_cash_booking(admin_id,booking_id,'verify',amount,'SYNTHETIC-TEST',true);
+    RESET ROLE;
+    PERFORM set_config('request.jwt.claim.sub',customer_a::text,true);
+    SET LOCAL ROLE authenticated;
+  END IF;
   IF NOT EXISTS(SELECT 1 FROM public.bookings WHERE id=booking_id AND status='confirmed' AND payment_status='paid' AND paid_at IS NOT NULL) THEN
     RAISE EXCEPTION 'Own deposit did not persist paid and confirmed';
   END IF;
@@ -475,6 +500,11 @@ BEGIN
    'public.customer_discipline(uuid,uuid,text,text,integer,integer,uuid)',
    'public.consult_directory(uuid,text,text,integer)',
    'public.consult_review_summary(uuid,uuid,uuid)',
+   'public.consult_time_protection(uuid,text,uuid,text,text,text,integer,boolean,integer,boolean,uuid)',
+   'public.review_cash_booking(uuid,uuid,text,integer,text,boolean)',
+   'public.cash_review_queue(uuid)',
+   'public.manage_voice_samples(uuid,uuid,integer,jsonb)',
+   'public.voice_match(uuid,uuid,integer,boolean)',
    'public.consult_misses(uuid,text,uuid,text,integer,integer,uuid,text,boolean)',
    'public.instant_consult(uuid,text,uuid,uuid,uuid,integer)',
    'public.consult_room(uuid,uuid,text,text,uuid,bigint,bigint)',
@@ -492,6 +522,8 @@ BEGIN
    'private.instant_consult_base(uuid,text,uuid,uuid,uuid,integer)',
    'private.instant_consult_staff(uuid,text,uuid,uuid,uuid,integer)',
    'private.teacher_active_until(uuid,uuid,timestamp with time zone)',
+   'private.capture_consult_join()','private.approve_time_refund(uuid,integer)',
+   'private.cash_client_guard()','private.cash_final_guard()',
    'private.guard_consult_miss()',
    'private.consult_sweep(uuid)','private.instant_free(uuid,timestamp with time zone)',
    'private.consult_notify(uuid,text,text,text,text)','private.consult_ended(uuid,uuid,uuid)'
@@ -500,6 +532,19 @@ BEGIN
    FOREACH who IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
      IF signature IS NOT NULL AND has_function_privilege(who,signature,'EXECUTE')
      THEN RAISE EXCEPTION 'Incorrect consultation grant: % to %',fn,who; END IF;
+   END LOOP;
+ END LOOP;
+ signature:=to_regprocedure('public.list_voice_samples(uuid[])');
+ IF signature IS NOT NULL AND (NOT has_function_privilege('anon',signature,'EXECUTE')
+    OR NOT has_function_privilege('authenticated',signature,'EXECUTE')
+    OR has_function_privilege('service_role',signature,'EXECUTE'))
+ THEN RAISE EXCEPTION 'Incorrect public voice sample grant'; END IF;
+ FOREACH fn IN ARRAY ARRAY['private.consult_time_cases','private.consult_time_status',
+                           'private.cash_evidence','private.cash_claims','private.cash_flags',
+                           'private.voice_samples','private.voice_matches'] LOOP
+   FOREACH who IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+     IF to_regclass(fn) IS NOT NULL AND has_table_privilege(who,to_regclass(fn),'SELECT,INSERT,UPDATE,DELETE')
+     THEN RAISE EXCEPTION 'Unexpected private table grant: % to %',fn,who; END IF;
    END LOOP;
  END LOOP;
 END $$;

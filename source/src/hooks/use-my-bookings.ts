@@ -10,6 +10,10 @@ export type MyBooking = {
   duration_min: number;
   price: number;
   status: string;
+  payment_route?: string;
+  confirmation_basis?: string;
+  deposit_reported_at?: string | null;
+  deposit_flagged_at?: string | null;
   paid_at: string | null;
   tarotist_id: string;
   payment_status: string;
@@ -20,7 +24,7 @@ export type MyBooking = {
 type MyBookingList = { status: "loading" | "error" } | { status: "ready"; rows: MyBooking[] };
 
 export const myBookingFields =
-  "id, is_instant, booking_date, booking_time, party_size, duration_min, price, status, paid_at, tarotist_id, payment_status, refund_amount, refunded_at" as const;
+  "id, is_instant, booking_date, booking_time, party_size, duration_min, price, status, paid_at, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, tarotist_id, payment_status, refund_amount, refunded_at" as const;
 
 export function useMyBookings(userId: string | undefined) {
   const [mine, setMine] = useState<MyBookingList>({ status: "loading" });

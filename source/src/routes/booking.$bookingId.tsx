@@ -1,3 +1,4 @@
+import { depositReview, canReportDeposit } from "@/lib/deposit-review";
 import { ConsultRoomLink } from "@/components/consult-room-link";
 import { createFileRoute, Link, useParams } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -10,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { useAdminAccess } from "@/hooks/use-admin-access";
-import { toast } from "sonner";
+
 import { bookingDetailHref, bookingDetailOrigin } from "@/lib/booking-detail-origin";
 import {
   historyEnvironmentLabels,
@@ -44,9 +45,12 @@ type BookingDetail = {
   status: string;
   memo: string | null;
   paid_at: string | null;
+  deposit_reported_at?: string | null;
+  deposit_flagged_at?: string | null;
   depositor_name: string | null;
   payment_method: string;
   payment_status: string;
+  payment_route?: string | null;
   payment_environment: PaymentHistoryItem["payment_environment"];
   confirmation_basis: PaymentHistoryItem["confirmation_basis"];
   payment_method_detail: string | null;
@@ -115,7 +119,7 @@ function BookingDetailForAccount() {
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id;
   const { isAdmin } = useAdminAccess();
-  const [confirming, setConfirming] = useState(false);
+
   const [booking, setBooking] = useState<BookingDetail | null>(null);
   const [tarotistName, setTarotistName] = useState<string | null>(null);
   const [profileName, setProfileName] = useState<string | null>(null);
@@ -145,7 +149,7 @@ function BookingDetailForAccount() {
       const { data: rawData, error: err } = await supabase
         .from("bookings")
         .select(
-          "id, is_instant, user_id, booking_date, booking_time, duration_min, party_size, price, status, memo, paid_at, depositor_name, payment_method, payment_status, payment_environment, confirmation_basis, payment_method_detail, payment_receipt_url, refund_amount, refunded_at, payment_due_at, created_at, tarotist_id, contact_phone",
+          "id, is_instant, user_id, booking_date, booking_time, duration_min, party_size, price, status, memo, paid_at, deposit_reported_at, deposit_flagged_at, depositor_name, payment_method, payment_status, payment_environment, payment_route, confirmation_basis, payment_method_detail, payment_receipt_url, refund_amount, refunded_at, payment_due_at, created_at, tarotist_id, contact_phone",
         )
         .eq("id", bookingId)
         .maybeSingle();
@@ -184,26 +188,7 @@ function BookingDetailForAccount() {
     void load();
   }, [load]);
 
-  /** 관리자가 입금을 확인해 결제 완료로 전환한다. */
-  const confirmDeposit = useCallback(async () => {
-    if (!booking || confirming) return;
-    setConfirming(true);
-    const { error: rpcError } = await supabase.rpc("set_booking_payment_status", {
-      _booking_id: booking.id,
-      _status: "paid",
-      _refund_amount: undefined,
-      _note: "관리자 입금 확인",
-    });
-    if (!active.current) return;
-    setConfirming(false);
-    if (rpcError) {
-      toast.error("입금 확인 처리에 실패했어요. 권한을 확인해 주세요.");
-      return;
-    }
-    toast.success("결제 완료로 변경했어요.");
-    await load();
-  }, [booking, confirming, load]);
-
+  const reviewing = booking && depositReview(booking);
   const ps = booking ? toPaymentStatus(booking.payment_status) : "unpaid";
   const dueAt = booking?.payment_due_at ? new Date(booking.payment_due_at) : null;
   const overdue = !!dueAt && dueAt.getTime() < Date.now();
@@ -264,10 +249,10 @@ function BookingDetailForAccount() {
                   {booking.booking_date}{" "}
                   {booking.is_instant ? "실시간 상담" : booking.booking_time.slice(0, 5)}
                   <Badge variant={booking.status === "cancelled" ? "outline" : "secondary"}>
-                    {STATUS_LABEL[booking.status] ?? booking.status}
+                    {reviewing || STATUS_LABEL[booking.status] || booking.status}
                   </Badge>
                   <Badge variant={PAYMENT_STATUS_VARIANT[ps]} data-testid="detail-payment-status">
-                    {PAYMENT_STATUS_LABEL[ps]}
+                    {reviewing || PAYMENT_STATUS_LABEL[ps]}
                   </Badge>
                   <Badge variant="outline">{paymentEvidenceLabel(booking)}</Badge>
                 </CardTitle>
@@ -278,7 +263,9 @@ function BookingDetailForAccount() {
                   booking.status === "pending_payment" &&
                   user.id === booking.user_id && (
                     <Button variant="gold" asChild>
-                      <Link to="/instant">실시간 입금 안내 · 취소</Link>
+                      <Link to="/instant">
+                        {reviewing ? "실시간 입금 상태" : "실시간 입금 안내 · 취소"}
+                      </Link>
                     </Button>
                   )}
                 <Row label="상담 방식">{booking.is_instant ? "실시간 상담" : "예약 상담"}</Row>
@@ -287,7 +274,8 @@ function BookingDetailForAccount() {
                 <Row label="예약 금액">{booking.price.toLocaleString()}원</Row>
                 {booking.memo && <Row label="요청 사항">{booking.memo}</Row>}
                 {(booking.status === "confirmed" || booking.status === "completed") &&
-                  booking.payment_environment === "live" && (
+                  booking.payment_environment === "live" &&
+                  !reviewing && (
                     <div className="flex flex-wrap gap-2">
                       <ConsultRoomLink
                         bookingId={booking.id}
@@ -335,7 +323,7 @@ function BookingDetailForAccount() {
                 <CardTitle className="text-base">결제 정보</CardTitle>
               </CardHeader>
               <CardContent className="pt-0">
-                <Row label="결제 상태">{PAYMENT_STATUS_LABEL[ps]}</Row>
+                <Row label="결제 상태">{reviewing || PAYMENT_STATUS_LABEL[ps]}</Row>
                 <Row label="기록 구분">
                   {historyEnvironmentLabels[booking.payment_environment] ?? "구분 미확인"}
                 </Row>
@@ -346,7 +334,7 @@ function BookingDetailForAccount() {
                       ? "계좌이체"
                       : booking.payment_method)}
                 </Row>
-                {ps === "unpaid" && dueAt && (
+                {ps === "unpaid" && !reviewing && dueAt && (
                   <Row label="입금 기한">
                     <span
                       className={overdue ? "text-destructive" : undefined}
@@ -384,31 +372,32 @@ function BookingDetailForAccount() {
               </CardContent>
             </Card>
 
-            {ps === "unpaid" && booking.status !== "cancelled" && (
-              <>
-                <Button asChild className="w-full">
-                  <Link to="/payments/checkout" search={{ bookingId: booking.id }}>
-                    입금 안내 · 입금 보고하기
-                  </Link>
-                </Button>
-                {isAdmin && (
-                  <Button
-                    variant="secondary"
-                    className="w-full"
-                    disabled={confirming}
-                    onClick={confirmDeposit}
-                    data-testid="admin-confirm-deposit"
-                  >
-                    {confirming ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" /> 입금 확인 처리 중…
-                      </>
-                    ) : (
-                      "입금 확인 — 결제 완료로 변경 (관리자)"
-                    )}
-                  </Button>
-                )}
-              </>
+            {ps === "unpaid" && booking.deposit_reported_at && (
+              <p role="status">
+                {booking.deposit_flagged_at
+                  ? "입금 내역 확인이 필요해요. 고객센터에 문의해 주세요."
+                  : booking.status === "cancelled"
+                    ? "취소된 예약의 입금을 대조 중입니다."
+                    : "입금 내역을 확인하고 있어요."}{" "}
+                다시 송금하지 마세요.
+              </p>
+            )}
+            {canReportDeposit(booking) && user.id === booking.user_id && (
+              <Button asChild className="w-full">
+                <Link to="/payments/checkout" search={{ bookingId: booking.id }}>
+                  입금 안내 · 입금 보고하기
+                </Link>
+              </Button>
+            )}
+            {ps === "paid" && booking.status === "cancelled" && !!booking.refund_amount && (
+              <p role="status">
+                환불 송금 대기 · {booking.refund_amount.toLocaleString("ko-KR")}원
+              </p>
+            )}
+            {isAdmin && (
+              <a className="underline" href={"/admin#cash-" + booking.id}>
+                입금·환불 대조
+              </a>
             )}
           </div>
         )}

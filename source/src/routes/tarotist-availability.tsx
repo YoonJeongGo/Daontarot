@@ -621,7 +621,7 @@ function AvailabilityWorkspace({
                 desc:
                   stats.paid > 0
                     ? `${stats.paid}건의 예약이 입금 확인되어 확정 상태입니다.`
-                    : "고객이 입금을 보고하면 예약이 자동 확정됩니다.",
+                    : "운영자가 입금 내역을 확인한 후 예약이 확정됩니다.",
               },
               {
                 done: stats.completed > 0,

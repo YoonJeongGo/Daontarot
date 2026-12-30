@@ -6,12 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
 import { useAdminAccess } from "@/hooks/use-admin-access";
-import { toast } from "@/lib/toast-dedupe";
 import {
   PAYMENT_STATUS_LABEL,
   PAYMENT_STATUS_VARIANT,
   toPaymentStatus,
-  type PaymentStatus,
 } from "@/lib/payment-status";
 
 const RANGES: { days: number; label: string }[] = [
@@ -76,7 +74,6 @@ export function OpsBookingStats() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -124,40 +121,6 @@ export function OpsBookingStats() {
           : cur.filter((v) => v !== value)
         : [...cur, value],
     );
-
-  /** 관리자가 예약의 결제 상태(결제 완료 / 미결제 / 환불)를 직접 변경한다. */
-  const changePaymentStatus = async (row: Row, next: PaymentStatus) => {
-    let refundAmount: number | null = null;
-    if (next === "refunded") {
-      const input = window.prompt(
-        "환불 금액을 입력하세요 (원)",
-        String(row.refund_amount ?? row.price),
-      );
-      if (input === null) return;
-      const parsed = Number(input.replace(/[^\d]/g, ""));
-      if (!Number.isFinite(parsed) || parsed < 0 || parsed > row.price) {
-        toast.error("환불 금액은 0원 이상, 예약 금액 이하로 입력해주세요");
-        return;
-      }
-      refundAmount = parsed;
-    }
-    setBusyId(row.id);
-    const { error: rpcError } = await supabase.rpc("set_booking_payment_status", {
-      _booking_id: row.id,
-      _status: next,
-      ...(refundAmount === null ? {} : { _refund_amount: refundAmount }),
-    });
-
-    setBusyId(null);
-    if (rpcError) {
-      toast.error(
-        safeActionError(rpcError, "결제 상태를 바꾸지 못했습니다. 최신 예약을 다시 확인해 주세요."),
-      );
-      return;
-    }
-    toast.success(`결제 상태를 ${PAYMENT_STATUS_LABEL[next]}(으)로 변경했습니다`);
-    await load();
-  };
 
   return (
     <Card
@@ -262,21 +225,9 @@ export function OpsBookingStats() {
                     : ""}
                 </Badge>
                 {isAdmin && (
-                  <div className="ml-auto flex gap-1" role="group" aria-label="결제 상태 변경">
-                    {(["paid", "unpaid", "refunded"] as PaymentStatus[])
-                      .filter((next) => next !== ps)
-                      .map((next) => (
-                        <Button
-                          key={next}
-                          size="sm"
-                          variant="outline"
-                          disabled={busyId === b.id}
-                          onClick={() => void changePaymentStatus(b, next)}
-                        >
-                          {PAYMENT_STATUS_LABEL[next]}로 변경
-                        </Button>
-                      ))}
-                  </div>
+                  <a className="ml-auto text-sm underline" href={"/admin#cash-" + b.id}>
+                    입금·환불 대조
+                  </a>
                 )}
               </li>
             );

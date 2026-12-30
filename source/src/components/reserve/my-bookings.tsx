@@ -1,3 +1,5 @@
+import { canReportDeposit, depositReview, paidBooking, refundLabel } from "@/lib/deposit-review";
+import { DepositReviewNotice } from "@/components/deposit-review-notice";
 import { useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
@@ -35,12 +37,11 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
   const myBookings = mine.status === "ready" ? mine.rows : [];
   const cancelOrigin = useRef<HTMLButtonElement | null>(null);
   const cancelRow = useRef<HTMLLIElement | null>(null);
-  const unpaid = myBookings.filter(
-    (b) => toPaymentStatus(b.payment_status) === "unpaid" && b.status !== "cancelled",
-  );
+  const unpaid = myBookings.filter((b) => canReportDeposit(b));
+  const reviews = myBookings.filter(depositReview).length;
   const unpaidTotal = unpaid.reduce((sum, b) => sum + b.price, 0);
   const paidTotal = myBookings
-    .filter((b) => toPaymentStatus(b.payment_status) === "paid")
+    .filter((b) => !depositReview(b) && toPaymentStatus(b.payment_status) === "paid")
     .reduce((sum, b) => sum + b.price, 0);
   const refundedTotal = myBookings
     .filter((b) => toPaymentStatus(b.payment_status) === "refunded")
@@ -79,6 +80,7 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
               >
                 미결제 {unpaid.length}건 · {unpaidTotal.toLocaleString()}원
               </Badge>
+              {reviews > 0 && <Badge variant="secondary">입금 확인 중 {reviews}건</Badge>}
               <Badge variant="default" data-testid="reserve-paid-total">
                 결제 완료 {paidTotal.toLocaleString()}원
               </Badge>
@@ -131,9 +133,10 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
                   </span>
                   <span className="tabular-nums">{b.price.toLocaleString()}원</span>
                   <Badge variant={b.status === "cancelled" ? "outline" : "secondary"}>
-                    {STATUS_LABEL[b.status] ?? b.status}
+                    {depositReview(b) ?? STATUS_LABEL[b.status] ?? b.status}
                   </Badge>
                   {(() => {
+                    if (depositReview(b)) return null;
                     const ps = toPaymentStatus(b.payment_status);
                     if (
                       ps === "unpaid" &&
@@ -145,20 +148,27 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
                         variant={PAYMENT_STATUS_VARIANT[ps]}
                         data-testid="reserve-payment-status"
                       >
-                        {b.is_instant &&
-                        b.status === "cancelled" &&
-                        ps === "paid" &&
-                        b.refund_amount
-                          ? "환불 승인 · 송금 대기"
-                          : PAYMENT_STATUS_LABEL[ps]}
+                        {refundLabel(b) ?? PAYMENT_STATUS_LABEL[ps]}
                         {ps === "refunded" && b.refund_amount
                           ? ` ${b.refund_amount.toLocaleString()}원`
                           : ""}
                       </Badge>
                     );
                   })()}
+                  {(depositReview(b) ||
+                    (b.status === "cancelled" &&
+                      !b.paid_at &&
+                      b.deposit_reported_at &&
+                      !refundLabel(b))) && (
+                    <DepositReviewNotice
+                      cancelled={b.status === "cancelled"}
+                      flagged={!!b.deposit_flagged_at}
+                    />
+                  )}
                   <div className="ml-auto flex max-w-full flex-wrap justify-end gap-2">
-                    {b.status === "confirmed" && <ConsultRoomLink bookingId={b.id} />}
+                    {b.status === "confirmed" && paidBooking(b) && (
+                      <ConsultRoomLink bookingId={b.id} />
+                    )}
                     {b.is_instant && b.status === "cancelled" && b.paid_at && (
                       <Button size="sm" variant="outlineGold" asChild>
                         <Link to="/consult-room/$bookingId" params={{ bookingId: b.id }}>
@@ -173,15 +183,13 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
                         </Link>
                       </Button>
                     )}
-                    {b.status === "pending_payment" &&
-                      !b.paid_at &&
-                      toPaymentStatus(b.payment_status) === "unpaid" && (
-                        <Button variant="gold" size="sm" asChild data-testid="reserve-pay-now">
-                          <Link to="/payments/checkout" search={{ bookingId: b.id }}>
-                            입금 안내 · 보고
-                          </Link>
-                        </Button>
-                      )}
+                    {canReportDeposit(b) && (
+                      <Button variant="gold" size="sm" asChild data-testid="reserve-pay-now">
+                        <Link to="/payments/checkout" search={{ bookingId: b.id }}>
+                          입금 안내 · 보고
+                        </Link>
+                      </Button>
+                    )}
                     {b.tarotist_id && (
                       <Button size="sm" variant="outline" asChild>
                         <Link
@@ -192,12 +200,14 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
                         </Link>
                       </Button>
                     )}
-                    {b.is_instant && b.status === "pending_payment" && !b.paid_at && (
+                    {b.is_instant && canReportDeposit(b) && (
                       <Button size="sm" variant="ghost" asChild>
                         <Link to="/instant">미입금 취소</Link>
                       </Button>
                     )}
                     {!b.is_instant &&
+                      !depositReview(b) &&
+                      !refundLabel(b) &&
                       b.status !== "cancelled" &&
                       b.status !== "completed" &&
                       Date.parse(`${b.booking_date}T${normTime(b.booking_time)}:00+09:00`) -

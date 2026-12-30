@@ -33,6 +33,8 @@ const booking = (name: string) => ({
   payment_status: "unpaid",
   status: "pending_payment",
   depositor_name: name,
+  memo: "상담용 비공개 내용".repeat(75),
+  deposit_note: "이체 시각 16시 30분",
   paid_at: null,
 });
 async function setup(pendingA = false) {
@@ -79,6 +81,7 @@ describe("legacy payment checkout account boundary", () => {
     expect(
       await screen.findByText("타로 상담 2099-10-28 10:00 (3명 · 30분) · 41,000원"),
     ).toBeVisible();
+    expect(screen.getByLabelText(/입금 메모/)).toHaveValue("이체 시각 16시 30분");
     expect(signals.report).not.toHaveBeenCalled();
   });
   it("scopes reads to the actor/live environment and ignores old account responses", async () => {
@@ -118,4 +121,96 @@ describe("legacy payment checkout account boundary", () => {
     expect(signals.success).not.toHaveBeenCalled();
     expect(screen.getByLabelText("입금자명")).toHaveValue("B합성");
   });
+});
+
+describe("입금 보고와 은행 확인", () => {
+  const reportedAt = "2099-10-27T22:23:40Z";
+  it("보고 직후 결제·재보고를 막고 확인 중 및 취소 문의 경로를 안내한다", async () => {
+    signals.report.mockResolvedValueOnce({
+      bookingId: booking("").id,
+      ok: true,
+      status: "pending_payment",
+      reportedAt,
+      paidAt: null,
+      depositorName: "A합성비공개",
+      alreadyReported: false,
+    });
+    await setup();
+    fireEvent.click(await screen.findByTestId("deposit-report-button"));
+    expect(await screen.findByTestId("deposit-pending")).toBeVisible();
+    expect(screen.queryByTestId("deposit-report-button")).toBeNull();
+    expect(screen.queryByTestId("deposit-confirmed")).toBeNull();
+    expect(screen.getByText("고객센터에 입금·취소 문의")).toHaveAttribute("to", "/support");
+  });
+  it("실시간 입금 검토에 들어가면 원래 입금 기한이 지나도 오류를 보여주고 추가 이체를 막는다", async () => {
+    const { a } = await setup(true);
+    await act(async () => {
+      a.resolve({
+        data: {
+          ...booking("가상"),
+          is_instant: true,
+          payment_due_at: "2020-01-01T00:00:00Z",
+          deposit_reported_at: reportedAt,
+          deposit_flagged_at: reportedAt,
+        },
+        error: null,
+      });
+    });
+    expect(await screen.findByTestId("deposit-pending")).toHaveTextContent("입금 내역 확인 필요");
+    expect(screen.getByRole("alert")).toHaveTextContent("다시 이체하지 마세요.");
+    expect(screen.queryByTestId("deposit-report-button")).toBeNull();
+  });
+  it.each([
+    ["self_report", "deposit-pending"],
+    ["bank_verified", "deposit-confirmed"],
+  ])("기존 확정 건의 실제 입금 대조 근거를 확인한다 (%s)", async (basis, expected) => {
+    const { a } = await setup(true);
+    await act(async () => {
+      a.resolve({
+        data: {
+          ...booking("가상"),
+          status: "confirmed",
+          payment_route: "self_report",
+          confirmation_basis: basis,
+          payment_status: "paid",
+          paid_at: reportedAt,
+        },
+        error: null,
+      });
+    });
+    expect(await screen.findByTestId(expected)).toBeVisible();
+    expect(screen.queryByTestId("deposit-report-button")).toBeNull();
+  });
+  it.each([
+    ["paid", "환불 승인 · 송금 대기"],
+    ["refunded", "환불 완료"],
+  ])("환불 예정과 실제 송금을 구분한다 (%s)", async (payment_status, expected) => {
+    const { a } = await setup(true);
+    await act(async () => {
+      a.resolve({
+        data: {
+          ...booking("가상"),
+          status: "cancelled",
+          payment_status,
+          refund_amount: 41000,
+          paid_at: reportedAt,
+        },
+        error: null,
+      });
+    });
+    expect(await screen.findByTestId("deposit-closed")).toHaveTextContent(expected);
+    expect(screen.queryByTestId("deposit-report-button")).toBeNull();
+  });
+});
+
+it("예약 상담도 입금 보고 기한을 넘기면 재이체와 보고를 막는다", async () => {
+  const { a } = await setup(true);
+  await act(async () => {
+    a.resolve({
+      data: { ...booking("가상"), payment_due_at: "2020-01-01T00:00:00Z" },
+      error: null,
+    });
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent("입금 보고 기한이 지났어요");
+  expect(screen.queryByTestId("deposit-report-button")).toBeNull();
 });

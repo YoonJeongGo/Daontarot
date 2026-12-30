@@ -19,7 +19,8 @@ export type ReportPaymentResult = {
   ok: true;
   bookingId: string;
   status: string;
-  paidAt: string;
+  paidAt: string | null;
+  reportedAt: string | null;
   depositorName: string;
   alreadyReported: boolean;
 };
@@ -32,7 +33,7 @@ export async function runReportPayment(
   const supabase = bookingClient(ctx.supabase);
   const { data: existingData, error: loadErr } = await supabase
     .from("bookings")
-    .select("id,user_id,status,paid_at,depositor_name,contact_phone")
+    .select("id,user_id,status,paid_at,deposit_reported_at,depositor_name,contact_phone")
     .eq("id", data.bookingId)
     .maybeSingle();
   const existing = dataRow(existingData);
@@ -40,7 +41,7 @@ export async function runReportPayment(
   if (!existing || existing.user_id !== userId)
     throw new Error("본인 예약만 입금 보고할 수 있어요");
   if (existing.status === "cancelled") throw new Error("취소된 예약에는 입금 보고를 할 수 없어요");
-  if (!existing.paid_at) {
+  if (!existing.paid_at && !existing.deposit_reported_at) {
     const { data: profileData, error: profileErr } = await supabase
       .from("profiles")
       .select("display_name,phone")
@@ -69,24 +70,40 @@ export async function runReportPayment(
     _memo: data.memo ?? undefined,
   });
   if (error) throw new Error(`입금 보고 저장 실패: ${error.message}`);
-  const row = dataRow(Array.isArray(rows) ? rows[0] : rows);
+  const row = dataRow(Array.isArray(rows) ? (rows.length === 1 ? rows[0] : null) : rows);
+  const timestamp = (value: unknown): value is string =>
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+    Number.isFinite(Date.parse(value));
+  const pending =
+    row?.status === "pending_payment" &&
+    row.payment_status === "unpaid" &&
+    row.paid_at === null &&
+    timestamp(row.deposit_reported_at);
+  const verified =
+    row?.already_reported === true &&
+    row.payment_status === "paid" &&
+    (row.status === "confirmed" || row.status === "completed") &&
+    timestamp(row.paid_at) &&
+    (row.deposit_reported_at === null || timestamp(row.deposit_reported_at));
   if (
     !row ||
     row.id !== data.bookingId ||
-    typeof row.paid_at !== "string" ||
-    !Number.isFinite(Date.parse(row.paid_at)) ||
-    row.payment_status !== "paid" ||
-    !["confirmed", "completed"].includes(String(row.status))
+    typeof row.already_reported !== "boolean" ||
+    (!pending && !verified)
   ) {
-    throw new Error("입금 보고 결과를 확인하지 못했어요. 예약 내역을 다시 확인해주세요.");
+    throw new Error(
+      "입금 보고 결과를 확인하지 못했어요. 다시 이체하지 말고 예약 내역을 확인해주세요.",
+    );
   }
   return {
     ok: true,
-    bookingId: String(row.id),
+    bookingId: data.bookingId,
     status: String(row.status),
-    paidAt: String(row.paid_at),
+    paidAt: typeof row.paid_at === "string" ? row.paid_at : null,
+    reportedAt: typeof row.deposit_reported_at === "string" ? row.deposit_reported_at : null,
     depositorName: typeof row.depositor_name === "string" ? row.depositor_name : data.depositorName,
-    alreadyReported: Boolean(row.already_reported),
+    alreadyReported: row.already_reported,
   };
 }
 export const reportPaymentFn = createServerFn({ method: "POST" })

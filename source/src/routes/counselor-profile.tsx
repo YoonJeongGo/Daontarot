@@ -19,6 +19,7 @@ import { CounselorExtensionManager } from "@/components/counselor-extensions";
 import { CounselorPublicationStatus } from "@/components/counselor-publication";
 import { catalogManagementSchema, counselorProfileSchema } from "@/lib/catalog-input";
 import { getCatalogManagementFn, saveCounselorProfileFn } from "@/lib/catalog.functions";
+import { VoiceEditor } from "@/components/voice-editor";
 import { CatalogNoteListing } from "@/components/catalog-note-listing";
 import type { CatalogManagement, CounselorProfileInput } from "@/lib/catalog.types";
 import { announceCommunityChange, useCommunityLoad } from "@/lib/use-community-load";
@@ -97,6 +98,7 @@ function ManagementSession({
   const [profileState, setProfileState] = useState(cleanEditor);
   const [faqState, setFaqState] = useState(cleanEditor);
   const [venueState, setVenueState] = useState(cleanEditor);
+  const [voiceState, setVoiceState] = useState(cleanEditor);
   const [venueOpen, setVenueOpen] = useState(false);
   const [accessDenied, setAccessDenied] = useState(false);
   const savedScope = useRef<CatalogManagement | null>(null);
@@ -127,11 +129,12 @@ function ManagementSession({
   }
   const data = denied ? null : savedScope.current;
   const masked = suspended || checking || result.loading || !!result.error;
-  const anyPending = profileState.pending || faqState.pending || venueState.pending;
+  const anyPending =
+    profileState.pending || faqState.pending || venueState.pending || voiceState.pending;
   const pending = useRef(false);
   pending.current = anyPending || suspended || checking || result.loading;
   useUnsavedChanges(`${actorId}:${counselorId ?? "own"}`, {
-    dirty: profileState.dirty || faqState.dirty || venueState.dirty,
+    dirty: profileState.dirty || faqState.dirty || venueState.dirty || voiceState.dirty,
     pending: anyPending || checking || result.loading || suspended,
     enabled: !!data?.selected && !denied,
     clearOnDiscard: false,
@@ -237,12 +240,19 @@ function ManagementSession({
               reload={result.reload}
             />
           )}
+          <VoiceEditor
+            key={actorId + ":" + data.selected.id}
+            actorId={actorId}
+            counselorId={data.selected.id}
+            suspended={masked || profileState.pending || faqState.pending || venueState.pending}
+            onState={setVoiceState}
+          />
           <CounselorProfileEditor
             key={`${actorId}:${data.selected.id}`}
             actorId={actorId}
             initial={data}
             onEditorStateChange={setProfileState}
-            peerPending={faqState.pending || venueState.pending}
+            peerPending={faqState.pending || venueState.pending || voiceState.pending}
             suspended={masked}
             onAccessDenied={revoke}
           />
@@ -251,7 +261,7 @@ function ManagementSession({
             actorId={actorId}
             counselorId={data.selected.id}
             onEditorStateChange={setFaqState}
-            peerPending={profileState.pending || venueState.pending}
+            peerPending={profileState.pending || venueState.pending || voiceState.pending}
             suspended={masked}
             onAccessDenied={revoke}
           />
@@ -261,7 +271,7 @@ function ManagementSession({
                 key={`venue:${actorId}:${data.selected.id}`}
                 actorId={actorId}
                 counselorId={data.selected.id}
-                suspended={masked || profileState.pending || faqState.pending}
+                suspended={masked || profileState.pending || faqState.pending || voiceState.pending}
                 onState={setVenueState}
                 onDenied={revoke}
               />

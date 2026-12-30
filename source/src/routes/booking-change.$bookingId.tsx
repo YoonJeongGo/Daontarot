@@ -1,3 +1,5 @@
+import { depositReview } from "@/lib/deposit-review";
+import { DepositReviewNotice } from "@/components/deposit-review-notice";
 import { createFileRoute, Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { REFUND_TIMING_NOTICE } from "@/lib/refund-notice";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -102,6 +104,10 @@ type Booking = {
   booking_date: string;
   booking_time: string;
   status: "pending_payment" | "confirmed" | "completed" | "cancelled";
+  payment_route?: string;
+  confirmation_basis?: string;
+  deposit_reported_at?: string | null;
+  deposit_flagged_at?: string | null;
   paid_at: string | null;
   payment_method?: string | null;
   depositor_name?: string | null;
@@ -125,6 +131,81 @@ const normTime = (t: string) => {
   if (!t) return "";
   const hhmm = t.slice(0, 5);
   return hhmm.indexOf(":") === 1 ? `0${hhmm}` : hhmm;
+};
+
+// 결제 상태 라벨 (토스트 메시지 일관성용)
+const paymentStatusLabel = (b: Booking): string => {
+  const pending = depositReview(b);
+  if (pending) return pending;
+  if (b.status === "confirmed") return "결제 완료";
+  if (b.status === "completed") return "상담 완료";
+  if (b.status === "cancelled") return "취소됨";
+  return b.paid_at ? "입금 확인 중" : "입금 대기";
+};
+
+// 결제일(paid_at)이 없을 때 상태별로 보여줄 안내 문구를 한 곳에서 관리한다.
+const paymentGuidanceMessage = (b: Pick<Booking, "status" | "paid_at">): string => {
+  if (b.paid_at) return "";
+  const map: Record<string, string> = {
+    cancelled: "예약이 취소되어 결제가 진행되지 않았습니다",
+    pending_payment:
+      "입금 후 입금자명을 등록해주세요. 운영자가 입금 내역을 확인하면 예약이 확정됩니다",
+    confirmed: "결제 완료 시각 정보가 아직 동기화되지 않았습니다",
+    completed: "결제 완료 시각 정보가 아직 동기화되지 않았습니다",
+  };
+  return map[b.status] ?? "결제 진행 전입니다";
+};
+
+// 자동 재조회로 결제 관련 상태가 바뀐 경우에만 토스트로 알린다.
+const notifyPaymentStatusChange = (prev: Booking, next: Booking) => {
+  const prevLabel = paymentStatusLabel(prev);
+  const nextLabel = paymentStatusLabel(next);
+  const statusChanged = prevLabel !== nextLabel;
+  const paidNow = !prev.paid_at && !!next.paid_at;
+  if (!statusChanged && !paidNow) return;
+  const description =
+    next.paid_at && next.paid_at !== prev.paid_at
+      ? `결제일시: ${new Date(next.paid_at).toLocaleString("ko-KR", {
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        })}`
+      : `이전: ${prevLabel}`;
+  if (next.status === "confirmed" || next.status === "completed") {
+    toast.success(`결제 상태가 '${nextLabel}'(으)로 업데이트되었습니다`, {
+      description,
+    });
+  } else if (next.status === "cancelled") {
+    toast.error(`결제 상태가 '${nextLabel}'(으)로 변경되었습니다`, {
+      description,
+    });
+  } else {
+    toast(`결제 상태: ${nextLabel}`, { description });
+  }
+};
+
+// 변경 승인(reschedule) 상태가 pending → approved/rejected 로 전환된 경우
+// 사용자에게 토스트로 알린다. 화면의 안내 문구는 booking 상태가 갱신되며
+// 자동으로 다시 렌더되어 최신 값으로 반영된다.
+const notifyRescheduleStatusChange = (prev: Booking, next: Booking) => {
+  const wasPending = prev.reschedule_status === "pending";
+  const changed = prev.reschedule_status !== next.reschedule_status;
+  if (!wasPending || !changed) return;
+  if (next.reschedule_status === "approved") {
+    const dateLabel = next.booking_date ? formatBookingDate(next.booking_date) : "";
+    const timeLabel = (next.booking_time ?? "").slice(0, 5);
+    toast.success("변경 승인 요청이 승인되었습니다", {
+      description:
+        dateLabel && timeLabel
+          ? `새 예약 일시: ${dateLabel} · ${timeLabel}`
+          : "새 예약 시간이 반영되었습니다.",
+    });
+  } else if (next.reschedule_status === "rejected") {
+    toast.error("변경 승인 요청이 반려되었습니다", {
+      description: "다른 시간으로 다시 요청해 주세요.",
+    });
+  }
 };
 
 function BookingChangePage() {
@@ -309,79 +390,6 @@ function BookingChangeContent() {
   // 자동 재조회(폴링) 진행 중 표시 — 화면 깜빡임 없이 작은 갱신 배지를 보여주기 위함
   const [refreshing, setRefreshing] = useState(false);
 
-  // 결제 상태 라벨 (토스트 메시지 일관성용)
-  const paymentStatusLabel = (b: Pick<Booking, "status" | "paid_at">): string => {
-    if (b.status === "confirmed") return "결제 완료";
-    if (b.status === "completed") return "상담 완료";
-    if (b.status === "cancelled") return "취소됨";
-    return b.paid_at ? "입금 확인 중" : "입금 대기";
-  };
-
-  // 결제일(paid_at)이 없을 때 상태별로 보여줄 안내 문구를 한 곳에서 관리한다.
-  const paymentGuidanceMessage = (b: Pick<Booking, "status" | "paid_at">): string => {
-    if (b.paid_at) return "";
-    const map: Record<string, string> = {
-      cancelled: "예약이 취소되어 결제가 진행되지 않았습니다",
-      pending_payment:
-        "입금 후 입금자명을 등록해주세요. 입금 보고에 따른 예약 확정은 은행 수취 내역 검증과 별도입니다",
-      confirmed: "결제 완료 시각 정보가 아직 동기화되지 않았습니다",
-      completed: "결제 완료 시각 정보가 아직 동기화되지 않았습니다",
-    };
-    return map[b.status] ?? "결제 진행 전입니다";
-  };
-
-  // 자동 재조회로 결제 관련 상태가 바뀐 경우에만 토스트로 알린다.
-  const notifyPaymentStatusChange = (prev: Booking, next: Booking) => {
-    const prevLabel = paymentStatusLabel(prev);
-    const nextLabel = paymentStatusLabel(next);
-    const statusChanged = prevLabel !== nextLabel;
-    const paidNow = !prev.paid_at && !!next.paid_at;
-    if (!statusChanged && !paidNow) return;
-    const description =
-      next.paid_at && next.paid_at !== prev.paid_at
-        ? `결제일시: ${new Date(next.paid_at).toLocaleString("ko-KR", {
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-          })}`
-        : `이전: ${prevLabel}`;
-    if (next.status === "confirmed" || next.status === "completed") {
-      toast.success(`결제 상태가 '${nextLabel}'(으)로 업데이트되었습니다`, {
-        description,
-      });
-    } else if (next.status === "cancelled") {
-      toast.error(`결제 상태가 '${nextLabel}'(으)로 변경되었습니다`, {
-        description,
-      });
-    } else {
-      toast(`결제 상태: ${nextLabel}`, { description });
-    }
-  };
-
-  // 변경 승인(reschedule) 상태가 pending → approved/rejected 로 전환된 경우
-  // 사용자에게 토스트로 알린다. 화면의 안내 문구는 booking 상태가 갱신되며
-  // 자동으로 다시 렌더되어 최신 값으로 반영된다.
-  const notifyRescheduleStatusChange = (prev: Booking, next: Booking) => {
-    const wasPending = prev.reschedule_status === "pending";
-    const changed = prev.reschedule_status !== next.reschedule_status;
-    if (!wasPending || !changed) return;
-    if (next.reschedule_status === "approved") {
-      const dateLabel = next.booking_date ? formatDate(next.booking_date) : "";
-      const timeLabel = (next.booking_time ?? "").slice(0, 5);
-      toast.success("변경 승인 요청이 승인되었습니다", {
-        description:
-          dateLabel && timeLabel
-            ? `새 예약 일시: ${dateLabel} · ${timeLabel}`
-            : "새 예약 시간이 반영되었습니다.",
-      });
-    } else if (next.reschedule_status === "rejected") {
-      toast.error("변경 승인 요청이 반려되었습니다", {
-        description: "다른 시간으로 다시 요청해 주세요.",
-      });
-    }
-  };
-
   // 인증 확인
   useEffect(() => {
     if (!authLoading && !user)
@@ -399,7 +407,7 @@ function BookingChangeContent() {
       const { data, error } = await supabase
         .from("bookings")
         .select(
-          "id, is_instant, user_id, tarotist_id, booking_date, booking_time, status, paid_at, payment_method, depositor_name, price, party_size, duration_min, pending_reschedule_date, pending_reschedule_time, reschedule_status, tarotists ( name, title )",
+          "id, is_instant, user_id, tarotist_id, booking_date, booking_time, status, paid_at, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, payment_method, depositor_name, price, party_size, duration_min, pending_reschedule_date, pending_reschedule_time, reschedule_status, tarotists ( name, title )",
         )
         .eq("id", bookingId)
         .maybeSingle();
@@ -448,7 +456,7 @@ function BookingChangeContent() {
   // pending 상태인 동안 주기적으로 booking 자동 재조회 → 승인/반려 즉시 반영
   useEffect(() => {
     if (!user) return;
-    if (!booking || booking.reschedule_status !== "pending") return;
+    if (booking?.reschedule_status !== "pending") return;
 
     let cancelled = false;
     const POLL_MS = 10000;
@@ -1005,6 +1013,19 @@ function BookingChangeContent() {
   }
 
   if (!booking) return null;
+  if (depositReview(booking))
+    return (
+      <div>
+        <SiteHeader />
+        <main className="container mx-auto max-w-xl space-y-4 px-4 py-8">
+          <h1 className="text-xl font-semibold">입금 확인 중에는 예약을 변경할 수 없어요</h1>
+          <DepositReviewNotice flagged={!!booking.deposit_flagged_at} />
+          <Button variant="outline" asChild>
+            <Link to="/mypage">내 예약 보기</Link>
+          </Button>
+        </main>
+      </div>
+    );
   if (booking.is_instant)
     return (
       <div>

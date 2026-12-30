@@ -105,18 +105,10 @@ describe("/admin route module", () => {
     expect(rpc).not.toHaveBeenCalled();
 
     fireEvent.mouseDown(tabs.getByRole("tab", { name: /입금 보고/ }), { button: 0 });
-    fireEvent.click(await screen.findByRole("button", { name: "입금 대기로 변경" }));
-    const revert = screen.getByRole("alertdialog");
-    expect(revert).toHaveTextContent("입금 보고 시각이 삭제");
-    expect(rpc).not.toHaveBeenCalled();
-    fireEvent.click(within(revert).getByRole("button", { name: "입금 대기로 변경" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("set_booking_payment_status", {
-      _booking_id: row.id,
-      _status: "unpaid",
-    });
-    await waitFor(() => expect(tabs.getByRole("tab", { name: /입금 보고/ })).toHaveFocus());
+    await screen.findByPlaceholderText(/입금자명/);
+    expect(screen.queryByRole("button", { name: "입금 대기로 변경" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "입금 대조 · 환불 송금" })).toBeVisible();
+    expect(rpc).not.toHaveBeenCalledWith("set_booking_payment_status", expect.anything());
   });
   it("compiles and renders the AdminPage component", async () => {
     installRouteHarness({ reset: true, auth: { user: null }, supabase: makeSupabaseClient() });
@@ -160,7 +152,7 @@ describe("/admin route module", () => {
               status: "pending_payment",
               depositor_name: "홍길동",
               paid_at: new Date().toISOString(),
-              memo: "테스트 메모",
+              deposit_note: "테스트 메모",
               tarotists: { name: "다온", title: "타로 마스터" },
             },
           ],

@@ -133,9 +133,11 @@ async function mount(getBooking: () => Booking) {
   const mod = await import("./booking-change.$bookingId");
   const Component = mod.Route.options.component as React.ComponentType;
   render(<Component />);
-  // booking 로드 완료를 기다린다. 변경 승인 UI 는 canChange 일 때만 렌더되므로
-  // 변경 탭에서 항상 노출되는 텍스트(타로리스트 이름)를 기준으로 동기화한다.
-  await waitFor(() => expect(document.body.textContent ?? "").toMatch(/다온/));
+  await waitFor(() =>
+    expect(document.body.textContent ?? "").toMatch(
+      /다온|입금 확인 중에는 예약을 변경할 수 없어요/,
+    ),
+  );
 }
 
 const stateEl = () => document.querySelector("[data-approval-state]") as HTMLElement;
@@ -214,19 +216,24 @@ describe("/booking-change/$bookingId — E2E: rejected 상태 + booking.status �
       // pending_payment 는 canChange=true 이므로 change 탭의 반려 배너가 표시된다
       rejectedLabelVisible: true,
     },
-    {
-      name: "pending_payment + paid_at 존재 → 입금 확인 중",
-      overrides: {
-        status: "pending_payment",
-        paid_at: "2026-05-02T00:00:00Z",
-      },
-      expectedBadge: "입금 확인 중",
-      forbiddenBadges: ["결제 완료", "상담 완료", "취소됨", "입금 대기"],
-      canChange: true,
-      expectedApprovalState: "none",
-      rejectedLabelVisible: true,
-    },
   ];
+
+  it.each([
+    { paid_at: "2026-05-02T00:00:00Z" },
+    { paid_at: null, deposit_reported_at: "2026-05-02T00:00:00Z" },
+  ])("입금 확인 중에는 반려된 변경 요청도 재신청할 수 없다 %j", async (overrides) => {
+    await mount(() => baseRejected({ ...overrides, status: "pending_payment" }));
+    for (const elapsed of [0, 15000]) {
+      await act(async () => {
+        vi.advanceTimersByTime(elapsed);
+      });
+      expect(document.body.textContent).toContain("입금 확인 중에는 예약을 변경할 수 없어요");
+      expect(document.body.textContent).toContain("다시 이체하지 마세요");
+      expect(document.body.textContent).not.toContain("결제 완료");
+      expect(hasRejectedLabel()).toBe(false);
+      expect(stateEl()).toBeNull();
+    }
+  });
 
   for (const c of cases) {
     it(`rejected 상태 + ${c.name}: 결제 배지 우선순위와 반려 라벨 가시성`, async () => {

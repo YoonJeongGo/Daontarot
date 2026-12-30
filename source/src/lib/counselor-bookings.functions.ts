@@ -49,7 +49,7 @@ export const listCounselorBookingsFn = createServerFn({ method: "GET" })
       let q = supabase
         .from("bookings")
         .select(
-          "id,is_instant,payment_environment,reschedule_status,pending_reschedule_date,pending_reschedule_time,booking_date,booking_time,status,party_size,duration_min,price,tarotists!inner(id,user_id)",
+          "id,is_instant,payment_environment,payment_route,confirmation_basis,deposit_reported_at,deposit_flagged_at,reschedule_status,pending_reschedule_date,pending_reschedule_time,booking_date,booking_time,status,party_size,duration_min,price,tarotists!inner(id,user_id)",
           { count: "exact", head },
         )
         .eq("tarotist_id", profile.id)
@@ -81,6 +81,10 @@ export const listCounselorBookingsFn = createServerFn({ method: "GET" })
         id,
         is_instant,
         payment_environment,
+        payment_route,
+        confirmation_basis,
+        deposit_reported_at,
+        deposit_flagged_at,
         reschedule_status,
         pending_reschedule_date,
         pending_reschedule_time,
@@ -94,6 +98,10 @@ export const listCounselorBookingsFn = createServerFn({ method: "GET" })
         id,
         is_instant,
         payment_environment,
+        payment_route,
+        confirmation_basis,
+        deposit_reported_at,
+        deposit_flagged_at,
         reschedule_status,
         pending_reschedule_date,
         pending_reschedule_time,

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within, waitFor } from "@testing-library/rea
 import { beforeEach, expect, it, vi } from "vitest";
 import { ConsultReview } from "./consult-review";
 import { getMyMiss, discipline, decideMiss, type MissReview } from "@/lib/consult-moderation";
+vi.mock("./time-protection-review", () => ({ TimeProtectionReview: () => null }));
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc } }));
 const actor = "10000000-0000-4000-8000-000000000001";
@@ -87,7 +88,7 @@ it("makes receipt confirmation explicit and only records the expected pending re
   expect(submit("전액 환불 승인 확정")).toBeDisabled();
   fireEvent.click(modal.getByRole("checkbox"));
   fireEvent.click(submit("전액 환불 승인 확정"));
-  await screen.findByText(/송금 대기에서 직접/);
+  await screen.findByText(/입금·환불 대조에서 송금 담당/);
   expect(rpc).toHaveBeenCalledWith(
     "consult_misses",
     expect.objectContaining({

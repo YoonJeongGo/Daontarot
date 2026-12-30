@@ -1,3 +1,4 @@
+import { SampleReplies } from "./voice-samples";
 import { useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import type { DiscoverySearch } from "@/lib/catalog-discovery-state";
@@ -71,6 +72,9 @@ export function CounselorComparison({
           ? `비교 선택 ${count}명 / 최대 ${COUNSELOR_COMPARISON_LIMIT}명`
           : "비교할 선생님을 2~3명 선택해 주세요."}
       </p>
+      <p className="text-sm text-muted-foreground">
+        선생님이 직접 쓴 첫 답변과 상담료를 비교해 보세요.
+      </p>
       {hasSelection && (
         <>
           <ul aria-label="비교할 선생님" className="flex flex-wrap gap-2">
@@ -110,9 +114,9 @@ export function CounselorComparison({
                   선생님 비교
                 </DialogTitle>
                 <DialogDescription>
-                  목록에서 선택할 때 확인한 공개 정보입니다. 예약 조건은 상담사 상세에서 확인해
-                  주세요.
+                  요금은 선택 당시 기준이에요. 가능한 시간은 선생님 소개에서 확인하세요.
                 </DialogDescription>
+                <SampleReplies selected={selected} search={search} />
                 <table className="w-full table-fixed text-left text-xs sm:text-sm [overflow-wrap:anywhere]">
                   <thead>
                     <tr className="border-b">

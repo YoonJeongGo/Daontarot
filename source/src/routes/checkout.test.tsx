@@ -18,8 +18,9 @@ const reportPaymentMock = vi.fn(
   async ({ data }: { data: { bookingId: string; depositorName: string } }) => ({
     ok: true,
     bookingId: data.bookingId,
-    status: "confirmed",
-    paidAt: "2026-06-03T01:00:00.000Z",
+    status: "pending_payment",
+    paidAt: null,
+    reportedAt: "2026-06-03T01:00:00.000Z",
     depositorName: data.depositorName,
     alreadyReported: false,
   }),
@@ -62,7 +63,8 @@ const bookingFixture = {
   contact_phone: null,
   status: "pending_payment",
   depositor_name: null,
-  memo: null,
+  memo: "상담용 비공개 내용".repeat(75),
+  deposit_note: null,
   tarotists: { name: "다온", title: "타로 마스터" },
 };
 
@@ -185,16 +187,17 @@ describe("/consult → /checkout payment success integration", () => {
     await screen.findByText(/예약 정보/);
     expect(screen.getByText(/50,000원/)).toBeInTheDocument();
 
+    expect(screen.getByLabelText(/입금 메모/)).toHaveValue("");
     const depositorInput = screen.getByLabelText(/입금자명/) as HTMLInputElement;
     fireEvent.change(depositorInput, { target: { value: "홍길동" } });
 
     const reportBtn = screen.getByRole("button", { name: /입금 완료 보고/ });
     fireEvent.click(reportBtn);
 
-    // Customer payment reporting immediately confirms the reservation.
+    // A report only requests bank verification.
     await waitFor(() => {
       expect(toastSuccess).toHaveBeenCalledWith(
-        expect.stringContaining("결제가 완료되어 예약이 확정되었습니다"),
+        expect.stringContaining("입금 보고가 접수됐어요"),
         expect.objectContaining({ id: expect.any(String) }),
       );
     });
@@ -205,8 +208,11 @@ describe("/consult → /checkout payment success integration", () => {
         memo: null,
       },
     });
-    expect(await screen.findByText("결제 확정 완료")).toBeInTheDocument();
-    expect(screen.queryByText("입금 확인 중")).not.toBeInTheDocument();
+    expect(await screen.findByText("입금 확인 중")).toBeInTheDocument();
+    expect(screen.queryByText("결제 확정 완료")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "예약 취소" })).toBeNull();
+    expect(screen.queryByText("입금 계좌")).toBeNull();
+    expect(screen.queryByRole("button", { name: "상담 일정 변경" })).toBeNull();
     expect(toastError).not.toHaveBeenCalled();
   });
 });

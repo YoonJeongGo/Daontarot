@@ -142,6 +142,7 @@ describe("E2E: 환불/취소 전이 → status=cancelled 및 결제 UI 갱신", 
   it("입금 완료(paid_at) 상태에서 서버 취소 호출 + 환불 안내 노출", async () => {
     const directUpdate = await setupCheckout(
       makeBookingRow({
+        status: "confirmed",
         paid_at: "2026-05-01T00:00:00Z",
         depositor_name: "홍길동",
       }),
@@ -150,7 +151,7 @@ describe("E2E: 환불/취소 전이 → status=cancelled 및 결제 UI 갱신", 
     const checkout = await import("./checkout");
     render(<checkout.CheckoutPage />);
     await screen.findByText(/예약 정보/);
-    expect(screen.getAllByText("입금 확인 중").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/예약 확정/).length).toBeGreaterThan(0);
 
     await clickCancelFlow();
 
@@ -196,6 +197,7 @@ describe("E2E: 환불/취소 전이 → status=cancelled 및 결제 UI 갱신", 
   it("서버 취소 실패 시 상태를 보존하고 재시도 성공 후에만 취소로 전이한다", async () => {
     const directUpdate = await setupCheckout(
       makeBookingRow({
+        status: "confirmed",
         paid_at: "2026-05-01T00:00:00Z",
         depositor_name: "홍길동",
       }),
@@ -205,7 +207,7 @@ describe("E2E: 환불/취소 전이 → status=cancelled 및 결제 UI 갱신", 
     const checkout = await import("./checkout");
     render(<checkout.CheckoutPage />);
     await screen.findByText(/예약 정보/);
-    expect(screen.getAllByText("입금 확인 중").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/예약 확정/).length).toBeGreaterThan(0);
 
     await clickCancelFlow();
 
@@ -218,7 +220,7 @@ describe("E2E: 환불/취소 전이 → status=cancelled 및 결제 UI 갱신", 
 
     expect(screen.queryByText("취소된 예약입니다")).not.toBeInTheDocument();
     expect(screen.queryByText(/환불 정보 기록은 실제 송금과 별도입니다/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("입금 확인 중").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/예약 확정/).length).toBeGreaterThan(0);
 
     const ok = toastSuccess.mock.calls.map((c) => String(c[0]));
     expect(ok.some((m) => m.includes("예약이 취소되었습니다"))).toBe(false);

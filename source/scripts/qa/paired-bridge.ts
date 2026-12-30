@@ -38,6 +38,9 @@ for (const file of [
   "20261225020000_consult_misses.sql",
   "20261225030000_moderation_directory.sql",
   "20261225040000_instant_trial_availability.sql",
+  "20261230010000_cash_review.sql",
+  "20261230020000_time_protection.sql",
+  "20261230030000_voice_samples.sql",
 ])
   await db.exec(migrationSql(file));
 await db.exec("UPDATE public.profiles SET phone='010-0000-0000'");
@@ -91,6 +94,28 @@ function invoke(actor: string, path: string, p: Input) {
             p._memo ?? null,
           ])
         ).rows;
+      case "/rpc/review_cash_booking":
+        return json(
+          "SELECT public.review_cash_booking($1,$2,'verify',30000,'TEST-001',true) AS result",
+          [actor, p._booking],
+        );
+      case "/rpc/consult_time_protection":
+        return json("SELECT public.consult_time_protection($1,$2,$3,$4,$5) AS result", [
+          p._actor,
+          p._action,
+          p._booking,
+          p._issue ?? null,
+          p._remedy ?? null,
+        ]);
+      case "/rpc/voice_match":
+        return json("SELECT public.voice_match($1,$2,$3,$4) AS result", [
+          p._actor,
+          p._booking,
+          p._revision ?? null,
+          p._matches ?? null,
+        ]);
+      case "/rpc/list_voice_samples":
+        return json("SELECT public.list_voice_samples($1) AS result", [p._counselors]);
       case "/rpc/consult_call":
         return json("SELECT public.consult_call($1,$2,$3,$4,$5,$6,$7) AS result", [
           p._actor,
@@ -130,12 +155,19 @@ const server = createServer(async (req, res) => {
   if (
     req.method !== "POST" ||
     req.headers["x-qa-token"] !== token ||
-    !(name === "teacher" || name === "customer")
+    !(name === "teacher" || name === "customer" || name === "admin")
   )
     return send(403, { code: "42501", message: "AUTH" });
   try {
     const body = await params(req);
-    send(200, await invoke(name === "teacher" ? teacher : customer, req.url ?? "", body));
+    send(
+      200,
+      await invoke(
+        name === "teacher" ? teacher : name === "admin" ? IDS.admin : customer,
+        req.url ?? "",
+        body,
+      ),
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "INVALID";
     const code = error instanceof Error && "code" in error ? String(error.code) : "P0001";

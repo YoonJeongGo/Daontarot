@@ -1,3 +1,4 @@
+import { depositReview } from "@/lib/deposit-review";
 import { useEffect } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -186,7 +187,8 @@ function AssignedRows({
               </strong>{" "}
               <TeacherBookingMode instant={row.is_instant} />
               <span className="block">
-                {counselorBookingLabels[row.status as keyof typeof counselorBookingLabels] ??
+                {depositReview(row) ??
+                  counselorBookingLabels[row.status as keyof typeof counselorBookingLabels] ??
                   row.status}
               </span>
               <span className="block text-sm">
@@ -200,7 +202,7 @@ function AssignedRows({
               actorId={actorId}
               canOpen={inbox.data?.startable?.includes(row.id)}
               bookingId={row.id}
-              status={row.status}
+              status={depositReview(row) ? "pending_payment" : row.status}
               roomId={inbox.links.get(row.id)}
             />
           </li>

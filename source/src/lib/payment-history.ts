@@ -103,6 +103,9 @@ export const paymentHistoryRowSchema = z
     price: z.number().int().nonnegative(),
     payment_status: z.enum(["unpaid", "paid", "refunded"]),
     paid_at: timestamp.nullable(),
+    deposit_reported_at: timestamp.nullish(),
+    deposit_flagged_at: timestamp.nullish(),
+    payment_route: z.string().nullish(),
     cancelled_at: timestamp.nullable(),
     refund_amount: z.number().int().nonnegative().nullable(),
     refunded_at: timestamp.nullable(),
@@ -110,6 +113,7 @@ export const paymentHistoryRowSchema = z
     confirmation_basis: z.enum([
       "unverified_legacy",
       "self_report",
+      "bank_verified",
       "simulator_verified",
       "provider_verified",
     ]),
@@ -147,6 +151,7 @@ export function paymentEvidenceLabel(
   if (item.payment_environment === "simulation" || item.confirmation_basis === "simulator_verified")
     return "모의 시험 기록";
   if (item.payment_environment === "provider_test") return "결제사 시험 기록";
+  if (item.confirmation_basis === "bank_verified") return "운영자 실입금 대조 완료";
   if (item.confirmation_basis === "self_report") return "입금 신고 · 확인 전";
   if (item.confirmation_basis === "provider_verified") return "결제사 확인 기록";
   return "결제 확인 근거 미확인";

@@ -88,7 +88,7 @@ try {
         return true;
       }
       const match = u.pathname.match(
-        /^\/rest\/v1\/rpc\/(instant_consult|consult_room|consult_call|consult_misses)$/,
+        /^\/rest\/v1\/rpc\/(instant_consult|consult_room|consult_call|consult_misses|consult_time_protection|voice_match|list_voice_samples)$/,
       );
       if (!match) return false;
       const data = r.request().postDataJSON();
@@ -179,9 +179,23 @@ try {
     _depositor_name: "합성 고객",
     _memo: null,
   });
-  assert.equal(row.status, "confirmed");
-  assert.equal(row.payment_status, "paid");
-  action("테스트 DB 입금 보고로 결제 완료 가정");
+  assert.equal(row.status, "pending_payment");
+  assert.equal(row.payment_status, "unpaid");
+  assert.ok(row.deposit_reported_at);
+  const pending = await bridge("customer", "consult_room", {
+    _actor: fixture.customer,
+    _booking: booking,
+    _action: "join",
+  });
+  assert.equal(pending.stage, "unpaid");
+  assert.equal(pending.joined, false);
+  await c
+    .getByText(/입금 확인 중|입금 대조 중|입금 확인 대기/)
+    .first()
+    .waitFor();
+  const decision = await bridge("admin", "review_cash_booking", { _booking: booking });
+  assert.equal(decision.action, "verify");
+  action("입금 보고만으로는 입장 불가, 테스트 관리자 거래 대조 후 확정");
   for (const p of [c, t]) {
     await p
       .locator('main a[href="/consult-room/' + booking + '"]')

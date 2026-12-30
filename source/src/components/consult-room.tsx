@@ -15,6 +15,8 @@ import {
 import { inquiryRows, inquiryShouldSend } from "@/lib/inquiry-display";
 import { useInquiryScroll, useInquiryViewport } from "@/lib/use-inquiry-layout";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
+import { VoiceMatch } from "./voice-samples";
+import { TimeProtection } from "./time-protection";
 import { RoomCall } from "@/components/room-call";
 import { Button } from "./ui/button";
 import { ChatComposerGuide } from "./chat-composer-guide";
@@ -409,6 +411,7 @@ function Conversation({
     : back === "/instant"
       ? "실시간 상담"
       : "마이페이지";
+  const showRoomTools = data.stage === "waiting" || data.stage === "active";
   const notes = !missed && data.stage !== "cancelled" && data.stage !== "unpaid" && (
     <Button size="sm" variant={closed ? "outlineGold" : "ghost"} asChild>
       <Link
@@ -419,7 +422,17 @@ function Conversation({
         title={canChat ? "상담 기록을 새 탭에서 열기" : undefined}
       >
         <NotebookPen aria-hidden="true" />
-        <span className={compact && canChat ? "sr-only" : ""}>상담 기록</span>
+        <span
+          className={
+            compact && canChat
+              ? "sr-only"
+              : !closed && showRoomTools
+                ? "sr-only sm:not-sr-only"
+                : ""
+          }
+        >
+          상담 기록
+        </span>
         {canChat && (
           <>
             <ExternalLink aria-hidden="true" className="hidden sm:inline" />
@@ -457,6 +470,9 @@ function Conversation({
               )}
             </p>
           </div>
+          {(showRoomTools || closed) && (
+            <TimeProtection actorId={actorId} room={data} offline={offline} />
+          )}
           {!closed && notes}
         </div>
         {showClock && (
@@ -541,13 +557,13 @@ function Conversation({
           <section className="space-y-4 py-8 text-center">
             <p>
               {teacher
-                ? "손님의 입금 보고를 기다리고 있어요."
-                : "입금하셨다면 입금자명을 알려 주세요."}
+                ? "운영자의 실제 입금 확인을 기다리고 있어요."
+                : "입금 후 운영자가 실제 입금을 확인하면 입장할 수 있어요. 이미 보고했다면 다시 송금하지 마세요."}
             </p>
             {!teacher && (
               <Button asChild variant="gold">
                 <Link to="/payments/checkout" search={{ bookingId }}>
-                  입금 안내 · 보고
+                  입금 상태 확인
                 </Link>
               </Button>
             )}
@@ -613,6 +629,12 @@ function Conversation({
                     있어요.
                   </p>
                 )}
+                {!teacher && data.joined && !data.peerJoined && (
+                  <p className="text-sm text-muted-foreground">
+                    기다리기 어려우면 위의 <strong>시간 보호</strong>에서 다른 시간 협의나 환불
+                    검토를 요청할 수 있어요.
+                  </p>
+                )}
                 {instant && !teacher && data.joined && !data.peerJoined && (
                   <div className="space-y-2 text-left text-sm leading-relaxed text-muted-foreground">
                     <p>
@@ -664,6 +686,9 @@ function Conversation({
                   : "상담이 종료되어 대화와 기록을 읽을 수만 있어요."}
             </p>
             {missed && <MissedConsultation actorId={actorId} room={data} />}
+            {!teacher && data.joined && data.peerJoined && data.stage === "ended" && (
+              <VoiceMatch actorId={actorId} bookingId={bookingId} />
+            )}
             <div className="flex flex-wrap items-center justify-center gap-2">
               {notes}
               <Button asChild variant="ghost" size="sm">

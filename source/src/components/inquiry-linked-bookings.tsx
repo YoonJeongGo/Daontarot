@@ -1,3 +1,4 @@
+import { canReportDeposit, depositReview, refundLabel } from "@/lib/deposit-review";
 import { useRef } from "react";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
@@ -10,7 +11,7 @@ import { CancelBookingModal } from "./cancel-booking-modal";
 import { Button } from "./ui/button";
 
 const bookingFields =
-  "id,user_id,tarotist_id,booking_date,booking_time,price,paid_at,status,is_instant,payment_environment" as const;
+  "id,user_id,tarotist_id,booking_date,booking_time,price,paid_at,status,payment_route,confirmation_basis,deposit_reported_at,deposit_flagged_at,payment_status,refund_amount,is_instant,payment_environment" as const;
 
 export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room: InquiryRoom }) {
   const list = useCommunityLoad(
@@ -62,6 +63,8 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
           const cancellable =
             booking &&
             !booking.is_instant &&
+            !depositReview(booking) &&
+            !refundLabel(booking) &&
             (booking.status === "pending_payment" || booking.status === "confirmed");
           const withinCancellationWindow = cancellable && getHoursUntilStart(booking) >= 24;
           return (
@@ -70,7 +73,9 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
                 <p className="text-sm">
                   {booking.booking_date}{" "}
                   {booking.is_instant ? "실시간 상담" : booking.booking_time.slice(0, 5)} ·{" "}
-                  {counselorBookingLabels[booking.status]}
+                  {refundLabel(booking) ??
+                    depositReview(booking) ??
+                    counselorBookingLabels[booking.status]}
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-3">
@@ -83,7 +88,7 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
                   연결된 예약 보기
                 </Link>
                 {booking?.payment_environment === "live" &&
-                  booking.status === "pending_payment" &&
+                  canReportDeposit(booking) &&
                   booking.is_instant && (
                     <Link
                       className="inline-flex min-h-11 items-center text-sm text-gold"

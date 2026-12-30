@@ -63,7 +63,12 @@ async function renderWith(booking: Record<string, unknown>) {
   const mod = await import("./booking-change.$bookingId");
   const Component = mod.Route.options.component as React.ComponentType;
   render(<Component />);
-  await waitFor(() => expect(document.querySelector("[data-approval-action]")).not.toBeNull());
+  if (booking.status === "pending_payment" && (booking.paid_at || booking.deposit_reported_at)) {
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("입금 확인 중에는 예약을 변경할 수 없어요"),
+    );
+  } else
+    await waitFor(() => expect(document.querySelector("[data-approval-action]")).not.toBeNull());
 }
 
 const action = () => document.querySelector("[data-approval-action]") as HTMLButtonElement;
@@ -90,20 +95,16 @@ describe("/booking-change/{id} — CTA matrix by paid_at", () => {
     expect(guidance().getAttribute("data-approval-state")).toBe("none");
   });
 
-  it("paid_at=set + status=pending_payment (입금 확인 중): 즉시 변경 CTA 유지, 초기 disabled", async () => {
-    await renderWith({
-      ...baseBooking,
-      paid_at: "2026-05-02T00:00:00Z",
-      status: "pending_payment",
-    });
-    expect(document.body.textContent ?? "").toContain("입금 확인 중");
-    const btn = action();
-    // 변경 승인 요구는 status === "confirmed" 일 때만 발생한다.
-    expect(btn.getAttribute("data-approval-action")).toBe("none");
-    expect(btn.textContent).toMatch(/변경 저장/);
-    expect(btn.disabled).toBe(true);
-    expect(guidance().getAttribute("data-approval-state")).toBe("none");
-  });
+  it.each([{ paid_at: "2026-05-02T00:00:00Z" }, { deposit_reported_at: "2026-05-02T00:00:00Z" }])(
+    "입금 대조 중에는 변경을 차단하고 고객센터를 안내한다 %j",
+    async (overrides) => {
+      await renderWith({ ...baseBooking, ...overrides, status: "pending_payment" });
+      expect(document.body.textContent).toContain("고객센터에 입금·취소 문의");
+      expect(document.body.textContent).toContain("다시 이체하지 마세요");
+      expect(action()).toBeNull();
+      expect(guidance()).toBeNull();
+    },
+  );
 
   it("paid_at=set + status=confirmed (결제 완료): 변경 승인 요청 CTA, 초기 disabled", async () => {
     await renderWith({

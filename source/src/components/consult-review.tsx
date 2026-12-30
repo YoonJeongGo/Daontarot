@@ -1,3 +1,4 @@
+import { TimeProtectionReview } from "./time-protection-review";
 import { useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -152,7 +153,7 @@ function ConfirmAction({
         await decideMiss(actor, task.row, task.action, note, agreed);
         onSaved(
           task.action === "approve_refund"
-            ? "예약을 취소했어요. 송금 대기에서 직접 환불한 뒤 완료를 기록해 주세요."
+            ? "예약을 취소했어요. 입금·환불 대조에서 송금 담당을 지정해 주세요."
             : task.action === "record_refund"
               ? "환불 완료를 기록했어요."
               : "검토를 종료했어요.",
@@ -317,7 +318,7 @@ function CaseCard({ row, ask, show }: { row: MissReview; ask: Ask; show: (s: Sub
                   : "양쪽 모두 입장 기록이 없어요. 양측 사정을 먼저 확인하세요.") +
                 " 입금 보고와 실제 수취 내역을 대조하세요."
               : row.status === "refund_pending"
-                ? "환불이 승인됐어요. 직접 이체한 뒤 한 번만 완료를 기록하세요."
+                ? "환불이 승인됐어요. 담당을 지정하고 은행 내역을 대조해 주세요."
                 : statusLabels[row.status]}
           </p>
         </div>
@@ -355,14 +356,13 @@ function CaseCard({ row, ask, show }: { row: MissReview; ask: Ask; show: (s: Sub
             전액 환불 승인
           </Button>
         )}
-        {row.status === "refund_pending" && (
-          <Button
-            variant="gold"
-            size="sm"
-            onClick={() => ask({ kind: "miss", row, action: "record_refund" })}
+        {row.status === "refund_pending" && row.bookingId && (
+          <a
+            className="inline-flex min-h-11 items-center rounded-lg bg-gold px-3 font-semibold text-background"
+            href={"/admin#cash-" + row.bookingId}
           >
-            송금 완료 기록
-          </Button>
+            송금 담당 지정 · 완료 기록
+          </a>
         )}
         {row.status === "open" && (
           <Button
@@ -699,6 +699,7 @@ export function ConsultReview({ actor }: { actor: string }) {
           ))}
         </div>
       )}
+      {!current && isCases && <TimeProtectionReview actorId={actor} />}
       {message && (
         <p
           className="flex items-start gap-2 rounded-lg bg-gold/10 p-3 text-sm text-gold"

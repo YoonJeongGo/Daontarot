@@ -163,6 +163,11 @@ export type Database = {
           cancelled_at: string | null
           contact_phone: string | null
           created_at: string
+          deposit_flagged_at: string | null
+          payment_route: string
+          confirmation_basis: string
+          deposit_note: string | null
+          deposit_reported_at: string | null
           depositor_name: string | null
           due_soon_notified_at: string | null
           duration_min: number
@@ -201,6 +206,11 @@ export type Database = {
           cancelled_at?: string | null
           contact_phone?: string | null
           created_at?: string
+          deposit_flagged_at?: string | null
+          payment_route?: string
+          confirmation_basis?: string
+          deposit_note?: string | null
+          deposit_reported_at?: string | null
           depositor_name?: string | null
           due_soon_notified_at?: string | null
           duration_min?: number
@@ -239,6 +249,11 @@ export type Database = {
           cancelled_at?: string | null
           contact_phone?: string | null
           created_at?: string
+          deposit_flagged_at?: string | null
+          payment_route?: string
+          confirmation_basis?: string
+          deposit_note?: string | null
+          deposit_reported_at?: string | null
           depositor_name?: string | null
           due_soon_notified_at?: string | null
           duration_min?: number
@@ -1121,9 +1136,10 @@ export type Database = {
         Args: { _booking_id: string; _depositor_name: string; _memo?: string }
         Returns: {
           already_reported: boolean
+          deposit_reported_at: string | null
           depositor_name: string
           id: string
-          paid_at: string
+          paid_at: string | null
           payment_status: string
           status: string
         }[]

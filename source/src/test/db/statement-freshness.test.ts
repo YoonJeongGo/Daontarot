@@ -50,6 +50,15 @@ beforeAll(async () => {
     "20261029140000_reference_statement_review_freshness.sql",
   ])
     await db.exec(migrationSql(file));
+  // Isolate the cash schema. The full consultation, reporting and refund RPCs run in cash-review.test.
+  const cash = migrationSql("20261230010000_cash_review.sql");
+  await db.exec(
+    cash.slice(
+      cash.indexOf("ALTER TABLE public.bookings"),
+      cash.indexOf("CREATE TABLE private.cash_claims"),
+    ),
+  );
+  await db.exec(migrationSql("20261230040000_verified_statement.sql"));
 }, 60000);
 beforeEach(async () => {
   await db.exec(
@@ -174,6 +183,49 @@ describe("monthly statement source freshness and review boundaries", () => {
     const empty = (await calculate(p.policyId, "2099-02")).statement;
     expect(empty.totals.plannedAmount).toBe(0);
     expect(empty.rows).toEqual([]);
+  });
+  it("only counts matched live transfer receipts and never pays out an unresolved or cancelled booking", async () => {
+    const bank = async (time: string, amount: number | null, changes = {}) => {
+      const id = await paymentFixture({
+        booking_time: time,
+        confirmation_basis: "bank_verified",
+        ...changes,
+      });
+      if (amount !== null) {
+        await db.query(
+          `INSERT INTO private.cash_evidence(booking,kind,action,bank_ref,amount,actor)
+           VALUES($1,'receipt','verify',$2,$3,$4)`,
+          [id, "SYNTH-" + time.replace(":", ""), amount, IDS.admin],
+        );
+      }
+      return id;
+    };
+    const completed = await bank("09:00", 30000);
+    await bank("10:00", 30000, { status: "confirmed" });
+    await bank("11:00", 30000, { status: "cancelled", refund_amount: 30000 });
+    await bank("12:00", 30000, {
+      status: "cancelled",
+      payment_status: "refunded",
+      refund_amount: 30000,
+    });
+    await bank("13:00", null);
+    await bank("14:00", 29999);
+    await paymentFixture({ booking_time: "15:00", confirmation_basis: "self_report" });
+    const p = await policy();
+    const s = (await calculate(p.policyId)).statement;
+    expect(s.totals).toMatchObject({
+      reportedAmount: 30000,
+      verifiedReceiptAmount: 120000,
+      testReceiptAmount: 0,
+      pendingRefundAmount: 30000,
+      completedRefundAmount: 30000,
+      refundReviewCount: 1,
+      plannedAmount: 26250,
+    });
+    expect(s.rows.filter((r) => r.plannedAmount > 0).map((r) => r.bookingId)).toEqual([completed]);
+    expect((await monthly(p.policyId)).months[0].statement?.totals).toEqual(s.totals);
+    expect(statementCsv(s)).toContain('"26250"');
+    expect(JSON.stringify(s)).not.toContain("SYNTH-");
   });
   it("rejects a stale source approval in both new and legacy entry points while retaining its history", async () => {
     const booking = await paymentFixture();

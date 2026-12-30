@@ -248,7 +248,7 @@ for (const role of ["customer", "teacher"] as const) {
           await enter(makeRoom(role, mode, { stage, joined, peerJoined, endsAt: at(remaining) }));
           expect(has(copy)).toBe(true);
           expect(has("1분 이내에")).toBe(description === "종료 1분 전");
-          expect(has("입금 안내 · 보고")).toBe(stage === "unpaid" && role === "customer");
+          expect(has("입금 상태 확인")).toBe(stage === "unpaid" && role === "customer");
           const target =
             role === "customer" && ["cancelled", "ended"].includes(stage) ? "/mypage" : back;
           expect(document.querySelector("header a")?.getAttribute("href")).toBe(target);

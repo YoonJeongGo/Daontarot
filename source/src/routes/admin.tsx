@@ -1,3 +1,4 @@
+import { CashReview, LateTransfer } from "@/components/cash-review";
 import { ReviewShortcut } from "@/components/consult-review-shortcut";
 import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -6,7 +7,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ShieldCheck,
   Loader2,
-  CheckCircle2,
   XCircle,
   Calendar as CalendarIcon,
   Clock,
@@ -85,7 +85,11 @@ type AdminBooking = {
   status: string;
   depositor_name: string | null;
   paid_at: string | null;
-  memo: string | null;
+  payment_route: string;
+  payment_environment: string;
+  is_instant: boolean;
+  deposit_reported_at?: string | null;
+  deposit_note: string | null;
   pending_reschedule_date: string | null;
   pending_reschedule_time: string | null;
   reschedule_requested_at: string | null;
@@ -159,17 +163,6 @@ const adminSections = [
 ] as const;
 
 const bookingActions = {
-  confirm: {
-    label: "예약 확정",
-    title: "예약을 확정할까요?",
-    description: "실제 입금 내역을 확인해 주세요. 예약자에게 확정 상태로 표시됩니다.",
-  },
-  unpay: {
-    label: "입금 대기로 변경",
-    title: "입금 대기로 되돌릴까요?",
-    description:
-      "예약 확정이 해제되고 입금 보고 시각이 삭제됩니다. 실제 입금 내역을 먼저 확인해 주세요.",
-  },
   cancel: {
     label: "예약 취소",
     title: "예약을 취소할까요?",
@@ -252,6 +245,7 @@ function AdminAccountPage() {
   const actionTrigger = useRef<HTMLButtonElement | null>(null);
   const bookingTabs = useRef<HTMLDivElement>(null);
 
+  const [cashRevision, setCashRevision] = useState(0);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
@@ -307,7 +301,7 @@ function AdminAccountPage() {
         supabase
           .from("bookings")
           .select(
-            "id, user_id, booking_date, booking_time, party_size, duration_min, price, status, depositor_name, paid_at, memo, pending_reschedule_date, pending_reschedule_time, reschedule_requested_at, reschedule_status, tarotists ( name, title, user_id )",
+            "id, user_id, booking_date, booking_time, party_size, duration_min, price, status, depositor_name, paid_at, payment_route, payment_environment, is_instant, deposit_reported_at, deposit_note, pending_reschedule_date, pending_reschedule_time, reschedule_requested_at, reschedule_status, tarotists ( name, title, user_id )",
           )
           .filter("payment_environment", "eq", "live")
           .order("created_at", { ascending: false }),
@@ -368,7 +362,7 @@ function AdminAccountPage() {
     return () => {
       current = false;
     };
-  }, [isAdmin, userId]);
+  }, [isAdmin, userId, cashRevision]);
 
   // 슬롯 점유 상태 설정 로드
   useEffect(() => {
@@ -444,41 +438,12 @@ function AdminAccountPage() {
     }
   };
 
-  const changePaymentState = async (id: string, status: "paid" | "unpaid") => {
-    setActingId(id);
-    try {
-      const { data, error } = await supabase.rpc("set_booking_payment_status", {
-        _booking_id: id,
-        _status: status,
-      });
-      if (!active.current) return;
-      if (error) throw error;
-      const row = Array.isArray(data) ? data[0] : data;
-      if (!row || row.id !== id) throw new Error("결제 변경 결과를 확인하지 못했어요");
-      const { data: saved, error: readError } = await supabase
-        .from("bookings")
-        .select("id,status,paid_at")
-        .eq("id", id)
-        .maybeSingle();
-      if (!active.current) return;
-      if (readError || !saved) throw new Error("최신 예약 상태를 다시 확인해주세요");
-      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...saved } : b)));
-      toast.success("최신 결제·예약 상태를 반영했습니다");
-    } catch (error) {
-      if (!active.current) return;
-      toast.error(
-        safeActionError(error, "결제 상태를 변경하지 못했습니다. 최신 예약을 다시 확인해 주세요."),
-      );
-    } finally {
-      setActingId(null);
-    }
-  };
-
   const cancelBooking = async (id: string) => {
     if (!user) return;
     setActingId(id);
     try {
       await cancelAdministrativeBooking(supabase, user.id, id);
+      setCashRevision((n) => n + 1);
       if (!active.current) return;
       setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status: "cancelled" } : b)));
       toast.success("취소 처리되었습니다. 환불 정보 기록은 실제 송금과 별도입니다.");
@@ -534,16 +499,17 @@ function AdminAccountPage() {
     toast.success("결제 계좌 정보가 저장되었습니다");
   };
 
-  // 사용자가 '입금 완료 보고'를 한 예약 (paid_at이 기록된 항목, 최신순)
+  const reportTime = (b: AdminBooking) => b.deposit_reported_at ?? b.paid_at;
   // NOTE: hooks must run on every render — keep these above the early
   // returns below to satisfy the rules of hooks.
   const reportedAll = useMemo(
     () =>
       [...bookings]
-        .filter((b) => !!b.paid_at)
+        .filter((b) => !!reportTime(b))
         .sort(
           (a, b) =>
-            new Date(b.paid_at as string).getTime() - new Date(a.paid_at as string).getTime(),
+            new Date(reportTime(b) as string).getTime() -
+            new Date(reportTime(a) as string).getTime(),
         ),
     [bookings],
   );
@@ -580,11 +546,11 @@ function AdminAccountPage() {
     };
     return reportedAll.filter((b) => {
       if (fromTs !== null) {
-        const ts = b.paid_at ? new Date(b.paid_at).getTime() : 0;
+        const ts = reportTime(b) ? new Date(reportTime(b) as string).getTime() : 0;
         if (ts < fromTs) return false;
       }
       if (toTs !== null) {
-        const ts = b.paid_at ? new Date(b.paid_at).getTime() : 0;
+        const ts = reportTime(b) ? new Date(reportTime(b) as string).getTime() : 0;
         if (ts > toTs) return false;
       }
       if (bFrom && b.booking_date < bFrom) return false;
@@ -594,7 +560,7 @@ function AdminAccountPage() {
       if (reportTarotist !== "all" && b.tarotists?.name !== reportTarotist) return false;
       if (reportStatus !== "all" && b.status !== reportStatus) return false;
       if (q) {
-        const hay = [b.profiles?.display_name ?? "", b.depositor_name ?? "", b.memo ?? ""]
+        const hay = [b.profiles?.display_name ?? "", b.depositor_name ?? "", b.deposit_note ?? ""]
           .join(" ")
           .toLowerCase();
         if (!hay.includes(q)) return false;
@@ -667,7 +633,7 @@ function AdminAccountPage() {
         const hay = [
           b.profiles?.display_name ?? "",
           b.depositor_name ?? "",
-          b.memo ?? "",
+          b.deposit_note ?? "",
           b.tarotists?.name ?? "",
         ]
           .join(" ")
@@ -752,34 +718,57 @@ function AdminAccountPage() {
   };
 
   const renderActions = (booking: AdminBooking) => {
+    if (
+      userId &&
+      booking.status === "cancelled" &&
+      !booking.paid_at &&
+      booking.payment_environment === "live" &&
+      booking.payment_route === "self_report" &&
+      booking.price > 0
+    ) {
+      if (booking.deposit_reported_at)
+        return (
+          <a className="text-sm underline" href={"#cash-" + booking.id}>
+            반환 대조
+          </a>
+        );
+      return (
+        <LateTransfer
+          actor={userId}
+          booking={booking}
+          onChange={() => setCashRevision((n) => n + 1)}
+        />
+      );
+    }
     if (booking.status !== "pending_payment" && booking.status !== "confirmed") {
       return <span className="text-sm text-muted-foreground">변경 불가</span>;
     }
-    const paymentAction = booking.status === "pending_payment" ? "confirm" : "unpay";
+
     return (
       <div
         role="group"
         aria-label={`${booking.profiles?.display_name ?? "예약자"} ${booking.booking_date} ${booking.booking_time.slice(0, 5)} 예약 작업`}
         className="flex flex-wrap items-center justify-end gap-1.5"
       >
-        {([paymentAction, "cancel"] as const).map((type) => (
-          <Button
-            key={type}
-            size="sm"
-            variant={type === "confirm" ? "gold" : type === "cancel" ? "ghost" : "outline"}
-            className={type === "cancel" ? "text-destructive hover:text-destructive" : undefined}
-            disabled={actingId !== null}
-            aria-haspopup="dialog"
-            onClick={(e) => {
-              actionTrigger.current = e.currentTarget;
-              setPendingAction({ booking, type });
-            }}
-          >
-            {type === "confirm" && <CheckCircle2 />}
-            {type === "cancel" && <XCircle />}
-            {bookingActions[type].label}
-          </Button>
-        ))}
+        {booking.status === "pending_payment" && booking.deposit_reported_at && (
+          <a className="rounded-lg border px-3 py-2 text-sm underline" href={"#cash-" + booking.id}>
+            입금 대조
+          </a>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-destructive hover:text-destructive"
+          disabled={actingId !== null}
+          aria-haspopup="dialog"
+          onClick={(e) => {
+            actionTrigger.current = e.currentTarget;
+            setPendingAction({ booking, type: "cancel" });
+          }}
+        >
+          <XCircle />
+          예약 취소
+        </Button>
       </div>
     );
   };
@@ -837,6 +826,14 @@ function AdminAccountPage() {
           <h1 className="font-display text-3xl font-semibold">관리자</h1>
           {userId && <ReviewShortcut actor={userId} />}
         </div>
+        {userId && (
+          <CashReview
+            key={userId}
+            actor={userId}
+            revision={cashRevision}
+            onChange={() => setCashRevision((n) => n + 1)}
+          />
+        )}
         <nav
           aria-label="관리자 메뉴"
           className="mb-6 grid items-start gap-2 sm:grid-cols-2 lg:grid-cols-4"
@@ -1412,7 +1409,7 @@ function AdminAccountPage() {
                             <TableHead>입금자명</TableHead>
                             <TableHead>타로 선생님 / 일정</TableHead>
                             <TableHead className="text-right whitespace-nowrap">금액</TableHead>
-                            <TableHead>메모</TableHead>
+                            <TableHead>입금 메모</TableHead>
                             <TableHead className="whitespace-nowrap">상태</TableHead>
                             <TableHead className="text-right whitespace-nowrap">작업</TableHead>
                           </TableRow>
@@ -1423,7 +1420,7 @@ function AdminAccountPage() {
                             return (
                               <TableRow key={b.id} className="border-gold/10 align-top">
                                 <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                                  {b.paid_at ? formatDateTime(b.paid_at) : "—"}
+                                  {reportTime(b) ? formatDateTime(reportTime(b) as string) : "—"}
                                 </TableCell>
                                 <TableCell className="text-sm">
                                   {b.profiles?.display_name ?? "—"}
@@ -1444,9 +1441,9 @@ function AdminAccountPage() {
                                   {b.price.toLocaleString()}원
                                 </TableCell>
                                 <TableCell className="text-sm max-w-[260px]">
-                                  {b.memo ? (
+                                  {b.deposit_note ? (
                                     <p className="whitespace-pre-line text-muted-foreground">
-                                      {b.memo}
+                                      {b.deposit_note}
                                     </p>
                                   ) : (
                                     <span className="text-muted-foreground/60">—</span>
@@ -1724,9 +1721,7 @@ function AdminAccountPage() {
               onClick={async (e) => {
                 e.preventDefault();
                 if (!pendingAction || actingId) return;
-                const { booking, type } = pendingAction;
-                if (type === "cancel") await cancelBooking(booking.id);
-                else await changePaymentState(booking.id, type === "confirm" ? "paid" : "unpaid");
+                await cancelBooking(pendingAction.booking.id);
                 setPendingAction(null);
               }}
             >

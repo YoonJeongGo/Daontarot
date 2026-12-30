@@ -303,3 +303,67 @@ it("disables a stale confirmation if the selected price changes in a second tab"
   expect(await screen.findByText(/신청 상태가 바뀌었어요/)).toBeVisible();
   expect(screen.getByRole("button", { name: "상담 신청" })).toBeDisabled();
 });
+
+it.each([false, true])(
+  "hides expired transfer deadlines and withdrawal during bank review, teacher=%s",
+  async (isTeacher) => {
+    if (isTeacher) m.id = teacher;
+    const waiting = {
+      ...first,
+      bookingId,
+      state: "pending_payment",
+      reportedAt: time,
+      deadline: time,
+      verifyBy: deadline,
+    };
+    m.rpc.mockImplementation(() => reply([waiting]));
+    render(isTeacher ? <InstantConsole counselorId={profile} /> : <InstantPage />);
+    await screen.findByText("입금 확인 중");
+    expect(screen.getByText(/운영자 입금 확인 마감/)).toHaveTextContent("10:05 (한국 시간)");
+    expect(screen.queryByText("미입금 취소")).toBeNull();
+    expect(screen.queryByText("입금 안내 · 보고")).toBeNull();
+    expect(screen.queryByText(/보고 마감/)).toBeNull();
+    expect(screen.queryByText("상담방")).toBeNull();
+  },
+);
+it("lets a customer reach support for an unmatched report and enter after verification", async () => {
+  const waiting = {
+    ...first,
+    bookingId,
+    state: "pending_payment",
+    reportedAt: time,
+    flaggedAt: time,
+  };
+  m.rpc
+    .mockImplementationOnce(() => reply([waiting]))
+    .mockImplementation(() => reply([{ ...waiting, state: "confirmed", flaggedAt: null }]));
+  render(<InstantPage />);
+  await screen.findByText("입금 내역 확인 필요");
+  expect(screen.getByText("고객센터에 입금·취소 문의")).toHaveAttribute("href", "/support");
+  expect(screen.queryByText("상담방")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "실시간 상담 새로고침" }));
+  expect(await screen.findByText("상담방")).toHaveAttribute("href", "/consult-room/" + bookingId);
+});
+
+it.each([false, true])(
+  "keeps the session closed after the bank review cutoff, teacher=%s",
+  async (isTeacher) => {
+    if (isTeacher) m.id = teacher;
+    const waiting = {
+      ...first,
+      bookingId,
+      state: "pending_payment",
+      reportedAt: time,
+      deadline: time,
+      verifyBy: time,
+    };
+    m.rpc.mockImplementation(() => reply([waiting]));
+    render(isTeacher ? <InstantConsole counselorId={profile} /> : <InstantPage />);
+    await screen.findByText("입금 확인 기한 종료");
+    expect(screen.getByText(/운영자 입금 확인 마감/)).toHaveTextContent(
+      "입금 내역과 반환 여부를 검토해요",
+    );
+    expect(screen.queryByText("입금 안내 · 보고")).toBeNull();
+    expect(screen.queryByText("상담방")).toBeNull();
+  },
+);

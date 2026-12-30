@@ -49,6 +49,7 @@ import {
   parseConsultSearch,
   type ConsultSearch,
 } from "@/lib/consult-navigation";
+import { SampleReplies } from "@/components/voice-samples";
 import { CounselorExternalLinks } from "@/components/counselor-link-report";
 import {
   parseCatalogLinkReportSearch,
@@ -332,7 +333,11 @@ function ProfileConsultationActions({
         ) : sameTeacher && ticket?.state === "pending_payment" && ticket.bookingId ? (
           <Button variant="gold" asChild>
             <Link to="/payments/checkout" search={{ bookingId: ticket.bookingId }}>
-              입금 안내 · 보고
+              {ticket.flaggedAt
+                ? "입금 내역 확인 필요"
+                : ticket.reportedAt
+                  ? "입금 확인 중"
+                  : "입금 안내 · 보고"}
             </Link>
           </Button>
         ) : ticket ? (
@@ -553,6 +558,7 @@ export function CounselorProfileContent({
           <p className="break-words text-sm">등록된 상담 스타일: {profile.styleTags.join(" · ")}</p>
         )}
       </section>
+      <SampleReplies selected={[profile]} />
       <section className="space-y-3">
         <h2 className="font-display text-xl font-semibold">소개 사례</h2>
         <p className="text-xs text-muted-foreground">상담사가 공개 소개에 등록한 사례입니다.</p>

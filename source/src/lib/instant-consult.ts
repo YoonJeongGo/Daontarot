@@ -55,6 +55,9 @@ const snapshot = z.object({
       ),
       position: z.number().int().nonnegative(),
       deadline: timestamp,
+      verifyBy: timestamp.nullish(),
+      reportedAt: timestamp.nullish(),
+      flaggedAt: timestamp.nullish(),
       createdAt: timestamp,
     }),
   ),
@@ -127,6 +130,11 @@ export async function syncDesk(
   )
     throw new DeskError("AUTH");
   return result.data;
+}
+export function ticketLabel(t: Ticket) {
+  if (t.state === "pending_payment" && t.flaggedAt) return "입금 내역 확인 필요";
+  if (t.state === "pending_payment" && t.reportedAt) return "입금 확인 중";
+  return ticketLabels[t.state];
 }
 export function activeTicket(t: Ticket) {
   return t.state === "queued" || t.state === "confirmed" || t.state === "pending_payment";

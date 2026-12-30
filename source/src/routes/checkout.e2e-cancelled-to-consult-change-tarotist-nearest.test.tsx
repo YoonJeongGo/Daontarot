@@ -90,7 +90,7 @@ const paymentSettingsFixture = {
 // 2026-06-03 = 수요일 (day_of_week=3)
 const FIXED_NOW = new Date("2026-06-01T12:00:00Z");
 
-describe("E2E: 취소→새로 예약하기→상담사 변경 시 시간이 무효이면 가장 가까운 슬롯으로 자동 대체", () => {
+describe("E2E: 취소→새로 예약하기→상담사 변경 시 시간이 무효이면 직접 재선택", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(FIXED_NOW);
@@ -99,7 +99,7 @@ describe("E2E: 취소→새로 예약하기→상담사 변경 시 시간이 무
     vi.useRealTimers();
   });
 
-  it("13:00이 새 상담사의 슬롯에 없으면 가장 가까운 14:00이 자동 선택된다", async () => {
+  it("13:00이 불가능하면 14:00을 직접 고르기 전까지 예약 접수를 막는다", async () => {
     // checkout (cancelled)
     installRouteHarness({
       reset: true,
@@ -205,9 +205,9 @@ describe("E2E: 취소→새로 예약하기→상담사 변경 시 시간이 무
     expect(firstCard).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "3명" })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => {
-      expect(screen.getByTestId("slot-13:00")).toBeInTheDocument();
+      expect(screen.getByTestId("slot-13:00")).toHaveAttribute("aria-pressed", "true");
     });
-    expect(screen.getByText(/다온 · 6\/3 13:00/)).toBeInTheDocument();
+    expect(screen.getByText(/다온 · 2026년 6\/3 13:00 \(한국 시간\)/)).toBeInTheDocument();
 
     // 상담사 변경 → 라온 (수요일 14:00~17:00)
     const secondCard = await screen.findByRole("button", {
@@ -224,16 +224,19 @@ describe("E2E: 취소→새로 예약하기→상담사 변경 시 시간이 무
       expect(screen.queryByTestId("slot-13:00")).not.toBeInTheDocument();
     });
 
-    // 가장 가까운 14:00 슬롯이 자동 선택되어 활성 디자인 토큰이 적용된다.
-    await waitFor(() => {
-      const slot = screen.getByTestId("slot-14:00");
-      expect(slot.className).toContain("border-gold");
-      expect(slot.className).toContain("bg-gold/15");
-      expect(slot.className).toContain("text-gold");
-    });
+    // 원래 선택은 요약에 남아도 유효하지 않은 시간으로 접수할 수 없다.
+    const next = await screen.findByTestId("slot-14:00");
+    expect(next).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText(/라온 · 2026년 6\/3 13:00 \(한국 시간\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/선택한 시간은 예약할 수 없습니다/)).toBeVisible();
+    const submit = screen.getByRole("button", { name: "예약 접수하기" });
+    expect(submit).toBeDisabled();
 
-    // 요약은 새 상담사 이름 + 자동 대체된 시간으로 갱신된다.
-    expect(screen.getByText(/라온 · 6\/3 14:00/)).toBeInTheDocument();
+    fireEvent.click(next);
+    expect(next).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/라온 · 2026년 6\/3 14:00 \(한국 시간\)/)).toBeVisible();
+    expect(screen.queryByText(/선택한 시간은 예약할 수 없습니다/)).not.toBeInTheDocument();
+    expect(submit).toBeEnabled();
     expect(screen.getByRole("button", { name: "3명" })).toHaveAttribute("aria-pressed", "true");
   });
 });

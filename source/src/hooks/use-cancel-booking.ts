@@ -17,6 +17,8 @@ export type BookingForCancel = {
   booking_date: string;
   booking_time: string;
   price: number;
+  deposit_reported_at?: string | null;
+  deposit_flagged_at?: string | null;
   paid_at: string | null;
 };
 
@@ -94,6 +96,10 @@ export function useCancelBooking({
   })();
 
   const openCancelModal = useCallback((booking: BookingForCancel) => {
+    if (!booking.paid_at && (booking.deposit_reported_at || booking.deposit_flagged_at)) {
+      toast.error("입금 확인 중에는 고객센터에 취소를 문의해 주세요.");
+      return;
+    }
     setCancelTarget(booking.id);
     setCancelAgree(false);
     setPreviewBooking(booking);
@@ -119,7 +125,7 @@ export function useCancelBooking({
           .from("bookings")
           .select(
             refetchSelect ??
-              "id, booking_date, booking_time, price, status, depositor_name, memo, paid_at, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, tarotists ( name, title )",
+              "id, is_instant, booking_date, booking_time, price, status, depositor_name, memo, paid_at, payment_status, deposit_reported_at, deposit_flagged_at, payment_environment, tarotist_id, refund_amount, refund_policy_applied, cancelled_at, tarotists ( name, title )",
           )
           .eq("id", bookingId)
           .maybeSingle();
