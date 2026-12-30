@@ -101,7 +101,7 @@ export function ReviewHighlights({
               ? { featured: state.data.helpful[0].id }
               : {}),
           }}
-          className="underline text-sm"
+          className="inline-flex min-h-11 items-center text-sm underline"
         >
           전체보기
         </Link>

@@ -44,8 +44,11 @@ function Frame({
     <>
       <SiteHeader />
       <main className="container mx-auto max-w-4xl space-y-6 px-4 py-6 pb-36">
-        <Link to={admin ? "/admin" : "/mypage"} className="underline">
-          뒤로
+        <Link
+          to={admin ? "/admin" : "/mypage"}
+          className="inline-flex min-h-11 items-center underline"
+        >
+          {admin ? "예약 관리로" : "내 예약 · 마이로"}
         </Link>
         <h1 className="text-2xl font-bold">
           {admin
@@ -180,7 +183,11 @@ export function BenefitsPage({
         destination ? (
           <p role="status">로그인 화면으로 이동 중</p>
         ) : (
-          <Link to="/login" search={{ redirectTo: "/benefits" }} className="underline">
+          <Link
+            to="/login"
+            search={{ redirectTo: "/benefits" }}
+            className="inline-flex min-h-11 items-center underline"
+          >
             로그인 후 확인
           </Link>
         )

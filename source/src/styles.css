@@ -6,12 +6,31 @@
 @import "tw-animate-css";
 
 html {
-  scroll-padding-bottom: 6rem;
+  scroll-padding-block-start: calc(4.75rem + env(safe-area-inset-top, 0px));
+  scroll-padding-block-end: calc(5rem + env(safe-area-inset-bottom, 0px));
 }
 input,
 textarea,
 select {
-  scroll-margin-bottom: 6rem;
+  scroll-margin-bottom: 1rem;
+}
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+  }
+  .text-shimmer {
+    color: CanvasText !important;
+    -webkit-text-fill-color: CanvasText;
+  }
+  [aria-current="page"],
+  [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
 }
 @media (max-width: 767px) {
   input:not([type="checkbox"]):not([type="radio"]),
@@ -143,12 +162,12 @@ select {
   --mystic: oklch(0.65 0.2 300);
   --mystic-foreground: oklch(0.98 0.01 85);
 
-  --destructive: oklch(0.6 0.22 25);
+  --destructive: oklch(0.54 0.21 25);
   --destructive-foreground: oklch(0.98 0.01 85);
 
   --border: oklch(0.78 0.14 82 / 0.18);
   --input: oklch(0.22 0.08 275);
-  --ring: oklch(0.78 0.14 82 / 0.5);
+  --ring: oklch(0.82 0.14 82);
 
   --kakao: oklch(0.93 0.17 98);
   --kakao-foreground: oklch(0.18 0.01 270);
@@ -174,14 +193,19 @@ select {
   --gold-foreground: oklch(0.12 0.04 270);
   --mystic: oklch(0.65 0.2 300);
   --mystic-foreground: oklch(0.98 0.01 85);
-  --destructive: oklch(0.6 0.22 25);
+  --destructive: oklch(0.54 0.21 25);
   --destructive-foreground: oklch(0.98 0.01 85);
   --border: oklch(0.78 0.14 82 / 0.18);
   --input: oklch(0.22 0.08 275);
-  --ring: oklch(0.78 0.14 82 / 0.5);
+  --ring: oklch(0.82 0.14 82);
 
   --kakao: oklch(0.93 0.17 98);
   --kakao-foreground: oklch(0.18 0.01 270);
+}
+
+/* Error text sits on a dark surface, unlike a filled destructive button. */
+.text-destructive {
+  color: oklch(0.8 0.13 25);
 }
 
 @layer base {
@@ -190,6 +214,7 @@ select {
   }
 
   html {
+    color-scheme: dark;
     font-family: var(--font-sans);
   }
 
@@ -201,6 +226,30 @@ select {
       radial-gradient(circle at 80% 80%, oklch(0.25 0.12 270 / 0.3) 0%, transparent 50%);
     background-attachment: fixed;
     min-height: 100vh;
+  }
+
+  /* Keep unstyled section links and native filter controls easy to reach. */
+  main nav > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  main nav > a[aria-current="page"] {
+    font-weight: 600;
+    text-underline-offset: 0.25em;
+    text-decoration-line: underline;
+  }
+
+  main label:has(input[type="checkbox"], input[type="radio"]) {
+    min-height: 2.75rem;
+  }
+
+  main input:is([type="checkbox"], [type="radio"]) {
+    flex-shrink: 0;
+    width: 1.5rem;
+    height: 1.5rem;
+    accent-color: var(--gold);
   }
 
   h1,

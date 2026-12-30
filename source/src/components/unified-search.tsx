@@ -299,7 +299,7 @@ function SearchView({
               )
             ) : (
               <Link
-                className="underline underline-offset-4"
+                className="inline-flex min-h-11 items-center underline underline-offset-4"
                 to="/login"
                 search={{
                   redirectTo: unifiedSearchHref(
