@@ -1,3 +1,4 @@
+import { subscribeCommunityChanges } from "@/lib/community-changes";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -125,21 +126,14 @@ function FaqBrowser({
       if (document.visibilityState === "visible") refresh();
     };
     window.addEventListener("focus", refresh);
-    window.addEventListener("daon:community-changed", refresh);
+    const unsubscribe = subscribeCommunityChanges(refresh);
     document.addEventListener("visibilitychange", visible);
     const timer = setInterval(refresh, 30_000);
-    const channel =
-      typeof window.BroadcastChannel === "function" ? new BroadcastChannel("daon-community") : null;
-    if (channel)
-      channel.onmessage = (event) => {
-        if (event.data === "changed") refresh();
-      };
     return () => {
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
-      window.removeEventListener("daon:community-changed", refresh);
+      unsubscribe();
       document.removeEventListener("visibilitychange", visible);
-      channel?.close();
     };
   }, [audience]);
   const result = useCommunityLoad(

@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
+import { summarizeLeadTimes } from "@/lib/config-fallback-sla";
+import { formatLeadTime } from "@/lib/alert-period-metrics";
 import {
-  summarizeLeadTimes,
-  formatLeadTime,
   UNASSIGNED,
   type AlertStatusHistoryRow,
   type ConfigFallbackAlertRow,
-} from "@/routes/admin.config-fallback-alerts";
+} from "@/lib/config-fallback-alerts";
 
 const base = {
   correlation_id: "c",

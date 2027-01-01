@@ -7,7 +7,8 @@ import {
 } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { Toaster } from "sonner";
-import { AuthProvider, useAuth } from "@/lib/auth";
+import { AuthProvider } from "@/lib/auth-provider";
+import { useAuth } from "@/lib/auth";
 import { AccountQueryProvider } from "@/lib/query-client";
 import { TarotistPresenceTracker } from "@/components/tarotist-presence";
 import { installToastDedupe } from "@/lib/toast-dedupe";

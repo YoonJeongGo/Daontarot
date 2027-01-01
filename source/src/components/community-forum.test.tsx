@@ -86,12 +86,10 @@ vi.mock("@/lib/forum.functions", () => ({
   listForumReportsFn: mocks.reports,
   moderateForumFn: mocks.moderate,
 }));
-import {
-  ForumDetailPage,
-  ForumEditorPage,
-  ForumListPage,
-  ForumModerationPage,
-} from "./community-forum";
+import { ForumListPage } from "./community-forum";
+import { ForumDetailPage } from "./forum-detail";
+import { ForumEditorPage } from "./forum-editor";
+import { ForumModerationPage } from "./forum-moderation";
 const post: ForumPost = {
   id: "10000000-0000-4000-8000-000000000001",
   board: "general",

@@ -1,5 +1,5 @@
 import { createFileRoute, type SearchSchemaInput } from "@tanstack/react-router";
-import { ForumEditorPage } from "@/components/community-forum";
+import { ForumEditorPage } from "@/components/forum-editor";
 import { forumEditorNavigation } from "@/lib/forum-editor-navigation";
 export const Route = createFileRoute("/community/write")({
   component: Page,

@@ -5,15 +5,11 @@ import { REFUND_TIMING_NOTICE } from "@/lib/refund-notice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Calendar as CalendarIcon,
-  Clock,
-  ChevronLeft,
-  ChevronRight,
   Loader2,
   ArrowLeft,
   CheckCircle2,
   AlertCircle,
   History,
-  CreditCard,
   RefreshCw,
 } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
@@ -33,26 +29,22 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast-dedupe";
-import {
-  normalizeTime as normTime,
-  applyDateAvailability,
-  kstParts,
-  kstCalendarDay,
-  isPastBookingSlot,
-} from "@/lib/booking-slots";
-import { useDateScheduleRules } from "@/lib/use-date-schedule-rules";
-import { format } from "date-fns";
-import { formatBookingDate, parseYmd } from "@/lib/format-booking-date";
+import { formatBookingDate } from "@/lib/format-booking-date";
 import { supportDocumentReturn } from "@/lib/support-document-navigation";
 import {
   cancelAccountBooking,
   loadBookingForChange,
   type BookingForChange as Booking,
 } from "@/lib/account-bookings";
-import { alreadyRequested, rescheduleErrorMessage, slotProblem } from "@/lib/customer-reschedule";
+import { alreadyRequested, rescheduleErrorMessage } from "@/lib/customer-reschedule";
 import { saveReschedule, withdrawReschedule, checkReschedulePrice } from "@/lib/reschedule-data";
-import { useRescheduleSlots } from "@/hooks/use-reschedule-slots";
-import { OfflineBanner, RescheduleConnectionNotice } from "@/components/reschedule-connection";
+import { useRescheduleCalendar } from "@/hooks/use-reschedule-calendar";
+import { RescheduleCalendar } from "@/components/reschedule-calendar";
+import {
+  RescheduleBookingSummary,
+  RescheduleHistory,
+} from "@/components/reschedule-booking-summary";
+import { OfflineBanner } from "@/components/reschedule-connection";
 
 // Keep the booking, selected slot and confirmation dialog in their existing tab.
 // FAQ navigation reuses the public document route without exposing booking IDs.
@@ -61,13 +53,6 @@ const BOOKING_FAQ_HREF = supportDocumentReturn("/help", {
   page: 1,
   purpose: "booking",
 });
-
-/**
- * 수동 선택 초기화 버튼의 처리 중 상태를 보여주는 지연 시간(ms).
- * 값을 조절해 사용자에게 보여줄 로딩 시간을 변경할 수 있다.
- * 0으로 두면 즉시 초기화된다.
- */
-const MANUAL_RESET_DELAY_MS = 350;
 
 /**
  * 예약 취소 후 백그라운드에서 예약 정보를 재조회하는 지연 시간(ms).
@@ -100,19 +85,6 @@ const paymentStatusLabel = (b: Booking): string => {
   if (b.status === "completed") return "상담 완료";
   if (b.status === "cancelled") return "취소됨";
   return b.paid_at ? "입금 확인 중" : "입금 대기";
-};
-
-// 결제일(paid_at)이 없을 때 상태별로 보여줄 안내 문구를 한 곳에서 관리한다.
-const paymentGuidanceMessage = (b: Pick<Booking, "status" | "paid_at">): string => {
-  if (b.paid_at) return "";
-  const map: Record<string, string> = {
-    cancelled: "예약이 취소되어 결제가 진행되지 않았습니다",
-    pending_payment:
-      "입금 후 입금자명을 등록해주세요. 운영자가 입금 내역을 확인하면 예약이 확정됩니다",
-    confirmed: "결제 완료 시각 정보가 아직 동기화되지 않았습니다",
-    completed: "결제 완료 시각 정보가 아직 동기화되지 않았습니다",
-  };
-  return map[b.status] ?? "결제 진행 전입니다";
 };
 
 // 자동 재조회로 결제 관련 상태가 바뀐 경우에만 토스트로 알린다.
@@ -191,16 +163,8 @@ function BookingChangeContent() {
 
   const [booking, setBooking] = useState<Booking | null>(null);
   const [loading, setLoading] = useState(true);
-  const [weekOffset, setWeekOffset] = useState(0);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [selectedTime, setSelectedTime] = useState<string | null>(null);
-  const slots = useRescheduleSlots(booking, selectedDate);
-  const { availability, bookedTimes, loadingSlots } = slots;
-  // 사용자가 시간 슬롯을 직접 클릭해 선택했는지 여부.
-  // true이면 날짜 변경 후에도 같은 시간을 우선 유지하려고 시도한다.
-  const [timeManuallySelected, setTimeManuallySelected] = useState(false);
-  // 수동 선택 초기화 버튼 처리 중 상태 (스피너 + 비활성)
-  const [resettingManual, setResettingManual] = useState(false);
+  const calendar = useRescheduleCalendar(booking);
+  const { selectedDate, selectedTime, selectedProblem } = calendar;
   const [submitting, setSubmitting] = useState(false);
   // submit() 동시 호출(연타/이중 클릭) 차단용 동기 가드.
   // setSubmitting 은 다음 렌더에서야 disabled 가 반영되므로,
@@ -211,8 +175,6 @@ function BookingChangeContent() {
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [agreeChange, setAgreeChange] = useState(false);
   const [agreeCancel, setAgreeCancel] = useState(false);
-  // 시간 슬롯 UI: 예약 불가(과거/이미 예약됨) 슬롯을 숨길지 여부.
-  const [hideUnavailableSlots, setHideUnavailableSlots] = useState(true);
   // 취소 직후 화면에서 자동으로 최신 예약 정보를 다시 불러오기 위한 트리거
   const [cancelledAt, setCancelledAt] = useState<number | null>(null);
   // 자동 재조회(폴링) 진행 중 표시 — 화면 깜빡임 없이 작은 갱신 배지를 보여주기 위함
@@ -302,82 +264,6 @@ function BookingChangeContent() {
     };
   }, [user, booking?.reschedule_status, reloadBooking]);
 
-  // 한국 표준시(KST, UTC+9) 기준으로 날짜/시간 계산을 통일한다.
-  // 사용자의 로컬 타임존과 무관하게 항상 동일한 결과를 보장하기 위함.
-  const today = kstCalendarDay();
-  const dateSchedule = useDateScheduleRules(booking?.tarotist_id, selectedDate, weekOffset);
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() + weekOffset * 7 + i);
-    return d;
-  });
-  const dayNames = ["일", "월", "화", "수", "목", "금", "토"];
-
-  // 오늘 (KST 기준 YYYY-MM-DD)
-  const todayKey = kstParts().dateKey;
-  const isPastDate = (key: string) => key < todayKey;
-  // 선택된 날짜가 오늘(KST)일 때, 현재 시각(KST)보다 이전 슬롯은 과거로 판정
-  const isPastSlot = isPastBookingSlot;
-
-  const daySlots: string[] = (() => {
-    if (!selectedDate || dateSchedule.loading || dateSchedule.error) return [];
-    const dow = new Date(selectedDate + "T00:00:00").getDay();
-    return applyDateAvailability(
-      availability,
-      dateSchedule.rules.filter((rule) => rule.schedule_date === selectedDate),
-      dow,
-      booking?.duration_min ?? 30,
-    );
-  })();
-
-  // 특정 날짜에 가용 시간(예약 가능한 슬롯)이 하나라도 있는지 판별.
-  // 영업 자체가 없는 요일(예: 휴무일)을 달력에서 비활성화하기 위함.
-  const hasAvailabilityOnDay = (dateKey: string): boolean => {
-    const dow = new Date(dateKey + "T00:00:00").getDay();
-    return (
-      !dateSchedule.loading &&
-      !dateSchedule.error &&
-      applyDateAvailability(
-        availability,
-        dateSchedule.rules.filter((rule) => rule.schedule_date === dateKey),
-        dow,
-        booking?.duration_min ?? 30,
-      ).length > 0
-    );
-  };
-
-  // 날짜가 바뀌거나 슬롯/예약 정보가 갱신되면 시간 선택을 정리한다.
-  // - 사용자가 직접 고른 시간(timeManuallySelected)은 가능한 한 유지한다.
-  //   날짜가 바뀌어도 같은 시간이 새 날짜에 존재하고 선택 가능하면 그대로 둔다.
-  // - 선택값이 더 이상 유효하지 않으면 첫 가용 슬롯으로 폴백하고
-  //   수동 선택 플래그를 해제한다(이후 자동 갱신 흐름으로 복귀).
-  useEffect(() => {
-    if (!booking || !selectedDate || loadingSlots) return;
-    if (daySlots.length === 0) return;
-    const isSelectable = (t: string) => {
-      const isOwn = selectedDate === booking.booking_date && t === normTime(booking.booking_time);
-      const isBooked = !isOwn && bookedTimes.includes(t);
-      const past = isPastSlot(selectedDate, t);
-      return !isBooked && !past;
-    };
-    if (selectedTime && daySlots.includes(selectedTime) && isSelectable(selectedTime)) {
-      return;
-    }
-    const firstAvailable = daySlots.find(isSelectable) ?? null;
-    setSelectedTime(firstAvailable);
-    setTimeManuallySelected(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    booking,
-    selectedDate,
-    bookedTimes,
-    loadingSlots,
-    availability,
-    dateSchedule.loading,
-    dateSchedule.error,
-    dateSchedule.rules,
-  ]);
-
   const formatDate = (d: string) => formatBookingDate(d);
 
   const canChange =
@@ -387,10 +273,6 @@ function BookingChangeContent() {
   const requiresApproval = booking?.status === "confirmed";
   const hasPendingRequest = !!booking && booking.reschedule_status === "pending";
 
-  const selectedProblem = () => {
-    if (!booking || !selectedDate || !selectedTime) return "missing";
-    return slotProblem({ booking, date: selectedDate, time: selectedTime, daySlots, bookedTimes });
-  };
   const problem = selectedProblem();
 
   const submit = async () => {
@@ -551,7 +433,7 @@ function BookingChangeContent() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <OfflineBanner isOnline={slots.isOnline} />
+      <OfflineBanner isOnline={calendar.isOnline} />
       <SiteHeader />
       <main className="flex-1 container mx-auto px-4 py-12 max-w-3xl">
         <Button variant="ghost" size="sm" asChild className="mb-4">
@@ -569,122 +451,11 @@ function BookingChangeContent() {
           </p>
         </div>
 
-        {/* 현재 예약 정보 */}
-        <section className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5 mb-6">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs text-muted-foreground">현재 예약</p>
-            <div
-              aria-live="polite"
-              className={`flex items-center gap-1.5 text-[11px] text-gold/80 transition-opacity duration-300 ${
-                refreshing ? "opacity-100" : "opacity-0"
-              }`}
-            >
-              <Loader2 className="h-3 w-3 animate-spin" />
-              <span>최신 정보 확인 중…</span>
-            </div>
-          </div>
-          <p className="font-display text-lg font-semibold mb-2">
-            {booking.tarotists?.name}{" "}
-            <span className="text-sm text-muted-foreground font-normal">
-              ({booking.tarotists?.title})
-            </span>
-          </p>
-          <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              <CalendarIcon className="h-4 w-4 text-gold" />
-              {formatDate(booking.booking_date)}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Clock className="h-4 w-4 text-gold" />
-              {booking.booking_time.slice(0, 5)}
-            </span>
-            <span className="text-xs px-2 py-0.5 rounded-md border border-gold/30 bg-gold/10 text-gold">
-              {booking.status === "confirmed"
-                ? "예약 확정"
-                : booking.status === "pending_payment"
-                  ? booking.paid_at
-                    ? "입금 확인 중"
-                    : "입금 대기"
-                  : booking.status === "completed"
-                    ? "완료"
-                    : "취소"}
-            </span>
-          </div>
-        </section>
-
-        {/* 결제 정보 */}
-        <section
-          aria-live="polite"
-          className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5 mb-6 transition-opacity duration-300"
-        >
-          <div className="flex items-center justify-between mb-3">
-            <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-              <CreditCard className="h-3.5 w-3.5 text-gold" />
-              결제 정보
-            </p>
-            <span
-              className={`text-[11px] px-2 py-0.5 rounded-md border ${
-                booking.status === "confirmed" || booking.status === "completed"
-                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                  : booking.status === "pending_payment"
-                    ? booking.paid_at
-                      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                      : "border-gold/30 bg-gold/10 text-gold"
-                    : "border-destructive/40 bg-destructive/10 text-destructive"
-              }`}
-            >
-              {booking.status === "confirmed"
-                ? "결제 완료"
-                : booking.status === "completed"
-                  ? "상담 완료"
-                  : booking.status === "pending_payment"
-                    ? booking.paid_at
-                      ? "입금 확인 중"
-                      : "입금 대기"
-                    : "취소됨"}
-            </span>
-          </div>
-          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
-            <div className="flex justify-between sm:block">
-              <dt className="text-xs text-muted-foreground">결제수단</dt>
-              <dd className="sm:mt-0.5">
-                {booking.payment_method === "bank_transfer"
-                  ? "계좌이체"
-                  : booking.payment_method === "toss"
-                    ? "토스"
-                    : booking.payment_method || "-"}
-              </dd>
-            </div>
-            <div className="flex justify-between sm:block">
-              <dt className="text-xs text-muted-foreground">입금자명</dt>
-              <dd className="sm:mt-0.5">{booking.depositor_name || "-"}</dd>
-            </div>
-            <div className="flex justify-between sm:block sm:col-span-2">
-              <dt className="text-xs text-muted-foreground">결제일시</dt>
-              <dd className="sm:mt-0.5">
-                {booking.paid_at
-                  ? new Date(booking.paid_at).toLocaleString("ko-KR", {
-                      year: "numeric",
-                      month: "2-digit",
-                      day: "2-digit",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "-"}
-              </dd>
-            </div>
-          </dl>
-          {/* 결제 안내 문구는 항상 동일한 자리/형식으로 보이도록 고정한다. */}
-          <div
-            aria-live="polite"
-            className="mt-3 min-h-[2.25rem] rounded-md border border-gold/15 bg-background/40 px-3 py-2 text-xs text-muted-foreground flex items-start gap-1.5"
-          >
-            <span className="mt-0.5 inline-block h-1.5 w-1.5 rounded-full bg-gold/70 shrink-0" />
-            <span className="leading-relaxed">
-              {paymentGuidanceMessage(booking) || "결제가 정상적으로 완료되었습니다"}
-            </span>
-          </div>
-        </section>
+        <RescheduleBookingSummary
+          booking={booking}
+          refreshing={refreshing}
+          paymentLabel={paymentStatusLabel(booking)}
+        />
 
         <Tabs
           value={activeTab}
@@ -710,39 +481,7 @@ function BookingChangeContent() {
           </TabsList>
 
           <TabsContent value="history" className="mt-0 space-y-4">
-            {booking.reschedule_status === "pending" &&
-            booking.pending_reschedule_date &&
-            booking.pending_reschedule_time ? (
-              <section className="rounded-2xl border border-blue-500/30 bg-blue-500/10 p-5">
-                <p className="text-xs text-blue-300 mb-1 tracking-wider">변경 대기 중</p>
-                <p className="text-sm">
-                  요청 시간:{" "}
-                  <span className="font-medium">
-                    {formatDate(booking.pending_reschedule_date)} ·{" "}
-                    {booking.pending_reschedule_time.slice(0, 5)}
-                  </span>
-                </p>
-                <p className="text-xs text-muted-foreground mt-2">
-                  관리자 확인 후 새 시간으로 반영됩니다.
-                </p>
-              </section>
-            ) : booking.reschedule_status === "approved" ? (
-              <section className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5">
-                <p className="text-xs text-emerald-300 mb-1 tracking-wider">변경 반영됨</p>
-                <p className="text-sm">현재 예약 시간이 요청하신 시간으로 반영되었습니다.</p>
-              </section>
-            ) : booking.reschedule_status === "rejected" ? (
-              <section className="rounded-2xl border border-destructive/30 bg-destructive/10 p-5">
-                <p className="text-xs text-destructive mb-1 tracking-wider">변경 반려됨</p>
-                <p className="text-sm text-muted-foreground">
-                  최근 변경 요청이 반려되었습니다. 다른 시간으로 다시 요청해주세요.
-                </p>
-              </section>
-            ) : (
-              <div className="rounded-2xl border border-border bg-card/40 p-6 text-sm text-muted-foreground text-center">
-                아직 변경 요청 내역이 없습니다.
-              </div>
-            )}
+            <RescheduleHistory booking={booking} />
           </TabsContent>
 
           <TabsContent value="change" className="mt-0">
@@ -830,305 +569,7 @@ function BookingChangeContent() {
                   </section>
                 )}
 
-                {/* 날짜 선택 */}
-                <section className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5 mb-6">
-                  {dateSchedule.error && (
-                    <p role="alert" className="mb-3 text-sm text-destructive">
-                      {dateSchedule.error}{" "}
-                      <button type="button" onClick={dateSchedule.retry} className="underline">
-                        다시 확인
-                      </button>
-                    </p>
-                  )}
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="font-display text-lg font-semibold">새 날짜 선택</h2>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setWeekOffset((w) => Math.max(0, w - 1))}
-                        className="p-2 rounded-lg hover:bg-accent/50 disabled:opacity-30"
-                        disabled={weekOffset === 0}
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                      </button>
-                      <span className="text-sm font-medium text-gold w-10 text-center">
-                        {days[0].getMonth() + 1}월
-                      </span>
-                      <button
-                        onClick={() => setWeekOffset((w) => w + 1)}
-                        className="p-2 rounded-lg hover:bg-accent/50"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {days.map((d) => {
-                      const key = format(d, "yyyy-MM-dd");
-                      const isSelected = selectedDate === key;
-                      const past = isPastDate(key);
-                      const noAvailability = !past && !hasAvailabilityOnDay(key);
-                      const disabled = past || noAvailability;
-                      return (
-                        <button
-                          key={key}
-                          onClick={() => {
-                            if (disabled) return;
-                            setSelectedDate(key);
-                            // 사용자가 시간을 수동으로 골라둔 경우, 날짜만 바뀌면
-                            // 같은 시간을 그대로 유지한다(자동 선택 useEffect가
-                            // 새 날짜에서도 선택 가능한지 검증해 폴백 처리).
-                            if (!timeManuallySelected) {
-                              setSelectedTime(null);
-                            }
-                          }}
-                          disabled={disabled}
-                          title={
-                            past
-                              ? "지난 날짜는 선택할 수 없습니다"
-                              : noAvailability
-                                ? "이 날짜는 상담 가능한 시간이 없습니다"
-                                : undefined
-                          }
-                          className={`relative flex flex-col items-center justify-center py-3 rounded-lg border transition-all ${
-                            disabled
-                              ? "border-border bg-muted/20 text-muted-foreground/60 cursor-not-allowed"
-                              : isSelected
-                                ? "border-gold bg-gold/15 text-gold"
-                                : "border-border bg-secondary/30 hover:border-gold/40"
-                          }`}
-                        >
-                          <span className="text-xs text-muted-foreground">
-                            {dayNames[d.getDay()]}
-                          </span>
-                          <span className="font-display text-lg font-semibold">{d.getDate()}</span>
-                          {noAvailability && (
-                            <span className="mt-0.5 text-[9px] text-muted-foreground/70">휴무</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-3 text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="inline-flex items-center gap-1">
-                      <span className="inline-block h-2 w-2 rounded-sm border border-gold bg-gold/30" />
-                      선택됨
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="inline-block h-2 w-2 rounded-sm border border-border bg-secondary/30" />
-                      예약 가능
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="inline-block h-2 w-2 rounded-sm border border-border bg-muted/30" />
-                      휴무·지난 날짜
-                    </span>
-                  </p>
-                </section>
-
-                {selectedDate && !parseYmd(selectedDate) && (
-                  <p
-                    role="alert"
-                    data-testid="booking-date-invalid"
-                    className="mb-4 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-                  >
-                    유효하지 않은 예약 날짜입니다. 달력에서 날짜를 다시 선택해 주세요.
-                  </p>
-                )}
-
-                {/* 시간 선택 */}
-                {selectedDate && (
-                  <section className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5 mb-6">
-                    <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
-                      <p className="text-sm text-gold flex items-center gap-2">
-                        <Clock className="h-4 w-4" />
-                        상담 가능 시간
-                      </p>
-                      <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={hideUnavailableSlots}
-                          onChange={(e) => setHideUnavailableSlots(e.target.checked)}
-                          className="h-3 w-3 accent-gold"
-                        />
-                        예약 가능 시간만 보기
-                      </label>
-                    </div>
-                    {loadingSlots ? (
-                      <div className="flex flex-col items-center justify-center gap-2 py-6">
-                        <Loader2 className="h-5 w-5 animate-spin text-gold" />
-                        <p className="text-xs text-muted-foreground">
-                          가용 시간을 불러오는 중입니다…
-                        </p>
-                      </div>
-                    ) : daySlots.length === 0 ? (
-                      <p className="text-sm text-muted-foreground py-4 text-center">
-                        {availability.length === 0
-                          ? "해당 타로 선생님은 아직 가용시간이 등록되지 않았어요."
-                          : "선택한 날짜는 휴무일입니다. 다른 날짜를 선택해주세요."}
-                      </p>
-                    ) : (
-                      <>
-                        <RescheduleConnectionNotice slots={slots} faqHref={BOOKING_FAQ_HREF} />
-                        <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                          {(() => {
-                            const enriched = daySlots.map((t) => {
-                              const isOwn =
-                                selectedDate === booking.booking_date &&
-                                t === normTime(booking.booking_time);
-                              const isBooked = !isOwn && bookedTimes.includes(t);
-                              const past = isPastSlot(selectedDate, t);
-                              return { t, isOwn, isBooked, past, isDisabled: isBooked || past };
-                            });
-                            const visible = hideUnavailableSlots
-                              ? enriched.filter((s) => !s.isDisabled || s.isOwn)
-                              : enriched;
-                            if (visible.length === 0) {
-                              return (
-                                <p className="col-span-full text-sm text-muted-foreground py-4 text-center">
-                                  이 날짜에 예약 가능한 시간이 없습니다. 다른 날짜를 선택해 주세요.
-                                </p>
-                              );
-                            }
-                            return visible.map(({ t, isOwn, isBooked, past, isDisabled }) => {
-                              const isSelected = selectedTime === t;
-                              const isManual = isSelected && timeManuallySelected;
-                              return (
-                                <button
-                                  key={t}
-                                  onClick={() => {
-                                    if (isDisabled) return;
-                                    setSelectedTime(t);
-                                    setTimeManuallySelected(true);
-                                  }}
-                                  disabled={isDisabled}
-                                  aria-pressed={isSelected}
-                                  data-manual={isManual ? "true" : undefined}
-                                  className={`relative py-2.5 rounded-lg border text-sm transition-all ${
-                                    isDisabled
-                                      ? "border-border bg-muted/30 text-muted-foreground line-through cursor-not-allowed"
-                                      : isManual
-                                        ? "border-gold bg-gold/25 text-gold font-semibold ring-2 ring-gold/60 ring-offset-1 ring-offset-background shadow-glow"
-                                        : isSelected
-                                          ? "border-gold bg-gold/15 text-gold font-medium"
-                                          : "border-border bg-secondary/30 hover:border-gold/40"
-                                  }`}
-                                  title={
-                                    past
-                                      ? "지난 시간은 선택할 수 없습니다"
-                                      : isBooked
-                                        ? "이미 예약된 시간입니다"
-                                        : isOwn
-                                          ? "현재 예약된 시간"
-                                          : isManual
-                                            ? "직접 선택한 시간"
-                                            : undefined
-                                  }
-                                >
-                                  {t}
-                                  {isManual && (
-                                    <span
-                                      aria-label="수동 선택"
-                                      className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-gold text-gold-foreground text-[9px] leading-none font-semibold shadow"
-                                    >
-                                      수동 선택
-                                    </span>
-                                  )}
-                                </button>
-                              );
-                            });
-                          })()}
-                        </div>
-                        <p className="mt-3 text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className="inline-flex items-center gap-1">
-                            <span className="inline-block h-2 w-2 rounded-sm border border-gold bg-gold/30" />
-                            선택됨
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <span className="inline-block h-2 w-2 rounded-sm border border-gold bg-gold/60 ring-1 ring-gold/60" />
-                            수동 선택
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <span className="inline-block h-2 w-2 rounded-sm border border-border bg-secondary/30" />
-                            예약 가능
-                          </span>
-                          {!hideUnavailableSlots && (
-                            <span className="inline-flex items-center gap-1">
-                              <span className="inline-block h-2 w-2 rounded-sm border border-border bg-muted/30" />
-                              지난 시간·예약 마감
-                            </span>
-                          )}
-                        </p>
-                        {/* 슬롯 그리드 하단 고정 영역 — 수동 선택 여부와 무관하게
-                      항상 동일한 위치/높이를 유지하여 UI 점프를 방지한다. */}
-                        <div className="mt-2 flex items-center justify-end min-h-[28px]">
-                          {timeManuallySelected && !resettingManual && (
-                            <span className="text-[11px] text-muted-foreground mr-2">
-                              자동 선택으로 되돌립니다
-                            </span>
-                          )}
-                          {resettingManual && (
-                            <span className="text-[11px] text-muted-foreground mr-2">
-                              초기화 중…
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (resettingManual) return;
-                              setResettingManual(true);
-                              // 짧은 처리 중 상태를 보여준 뒤 플래그를 해제하면
-                              // 자동 선택 effect가 첫 번째 가능한 슬롯을 재선택한다.
-                              const apply = () => {
-                                setTimeManuallySelected(false);
-                                setSelectedTime(null);
-                                setResettingManual(false);
-                              };
-                              if (MANUAL_RESET_DELAY_MS > 0) {
-                                window.setTimeout(apply, MANUAL_RESET_DELAY_MS);
-                              } else {
-                                apply();
-                              }
-                            }}
-                            disabled={!timeManuallySelected || resettingManual}
-                            aria-disabled={!timeManuallySelected || resettingManual}
-                            aria-busy={resettingManual}
-                            aria-label="수동 선택 초기화"
-                            className={`inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border transition-all duration-200 ${
-                              timeManuallySelected && !resettingManual
-                                ? "border-gold/40 text-gold hover:bg-gold/10 opacity-100 cursor-pointer"
-                                : "border-border/40 text-muted-foreground/50 opacity-50 cursor-not-allowed"
-                            }`}
-                          >
-                            {resettingManual && (
-                              <svg
-                                className="animate-spin h-3 w-3"
-                                xmlns="http://www.w3.org/2000/svg"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                aria-hidden="true"
-                              >
-                                <circle
-                                  className="opacity-25"
-                                  cx="12"
-                                  cy="12"
-                                  r="10"
-                                  stroke="currentColor"
-                                  strokeWidth="4"
-                                />
-                                <path
-                                  className="opacity-75"
-                                  fill="currentColor"
-                                  d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                                />
-                              </svg>
-                            )}
-                            {resettingManual ? "처리 중…" : "수동 선택 초기화"}
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </section>
-                )}
+                <RescheduleCalendar calendar={calendar} faqHref={BOOKING_FAQ_HREF} />
 
                 {/* 변경 승인 상태별 안내 + 제출 버튼 */}
                 {(() => {

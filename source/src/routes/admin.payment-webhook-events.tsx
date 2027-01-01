@@ -81,7 +81,7 @@ export type CleanupLogRow = {
   created_at: string;
 };
 
-export function statusTone(status: string) {
+function statusTone(status: string) {
   if (status === "processed") return "bg-emerald-500/15 text-emerald-400 border-emerald-500/30";
   if (status === "received") return "bg-amber-500/15 text-amber-400 border-amber-500/30";
   return "bg-destructive/15 text-destructive border-destructive/30";

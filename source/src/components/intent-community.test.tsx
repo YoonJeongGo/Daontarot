@@ -101,7 +101,8 @@ vi.mock("@/lib/intents.functions", () => ({
   intentReportsFn: mocks.reports,
   intentModerateFn: mocks.moderate,
 }));
-import { IntentPage, IntentModerationPage } from "./intent-community";
+import { IntentPage } from "./intent-community";
+import { IntentModerationPage } from "./intent-moderation";
 const post: IntentPost = {
   id: "10000000-0000-4000-8000-000000000001",
   kind: "wish",

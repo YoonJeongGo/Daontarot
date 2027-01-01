@@ -1,25 +1,8 @@
-import {
-  lazy,
-  memo,
-  Suspense,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { lazy, memo, Suspense, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Flag } from "lucide-react";
-import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/lib/auth";
-import { useCommunityLoad } from "@/lib/use-community-load";
-import { useSupportMutation } from "@/lib/support-client";
-import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { inquiryConnectionLabel, inquiryRows, inquiryShouldSend } from "@/lib/inquiry-display";
 import { inquiryPurposeLabels, inquiryStarters } from "@/lib/inquiry-purpose";
-import { safeActionError } from "@/lib/action-error";
 import { useInquiryTimeline } from "@/lib/use-inquiry-chat";
 import { ChatComposerGuide } from "./chat-composer-guide";
 import { InquiryInboxList } from "./inquiry-inbox";
@@ -32,44 +15,15 @@ import {
   type InquiryInboxSearch,
 } from "@/lib/inquiry-inbox-state";
 import { useInquiryScroll, useInquiryViewport } from "@/lib/use-inquiry-layout";
-import {
-  getInquiryRestrictionFn,
-  reportInquiryMessageFn,
-  restrictInquiryPeerFn,
-  sendInquiryMessageFn,
-} from "@/lib/inquiry-chat.functions";
-import type { InquiryMessage, InquiryRoom } from "@/lib/inquiry-chat";
+
+import type { InquiryRoom } from "@/lib/inquiry-chat";
+import { INQUIRY_BODY_LIMIT, useInquiryComposer } from "@/hooks/use-inquiry-composer";
+import { PeerRestriction, ReportInquiry } from "./inquiry-safety-controls";
 import { SiteHeader } from "./site-header";
 import { SiteFooter } from "./site-footer";
 import { Button } from "./ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-} from "./ui/alert-dialog";
-import { CatalogFailure, catalogFieldClass } from "./catalog-ui";
-const INQUIRY_BODY_LIMIT = 4000;
-const knownSendErrors = new Set([
-  "전송 실패",
-  "현재 이용할 수 없는 상담사 또는 문의입니다.",
-  "계정이 변경되었습니다.",
-  "메시지나 요청이 많습니다. 잠시 후 다시 시도해주세요.",
-  "이 문의방의 메시지 전송이 제한되었습니다. 이전 대화와 예약 권리는 유지되며 고객센터를 이용할 수 있습니다.",
-  "담당 계정이 변경되어 새 문의 연결을 확인해야 합니다. 고객센터에 문의해주세요.",
-  "같은 전송 번호가 다른 내용에 사용되었습니다. 입력을 확인해주세요.",
-]);
-function sendErrorText(error: string) {
-  return knownSendErrors.has(error)
-    ? error
-    : safeActionError(
-        new Error(error),
-        "전송을 확인하지 못했어요. 작성한 메시지를 다시 보내주세요.",
-      );
-}
+import { CatalogFailure } from "./catalog-ui";
+
 const InquiryServiceQuotes = lazy(() =>
   import("./inquiry-service-quotes").then((module) => ({ default: module.InquiryServiceQuotes })),
 );
@@ -231,31 +185,17 @@ export function ConversationSession({
 }) {
   const timeline = useInquiryTimeline(actorId, roomId);
   const scroll = useInquiryScroll(timeline.messages, timeline.markRead);
-  const send = useServerFn(sendInquiryMessageFn);
-  const mutation = useSupportMutation(actorId);
-  const [body, setBody] = useState("");
-  const input = useRef<HTMLTextAreaElement>(null);
-  const restoreInput = useRef(false);
-  const [sentSeq, setSentSeq] = useState(0);
+
+  const composer = useInquiryComposer(actorId, roomId, timeline.room, () => {
+    scroll.jumpToLatest();
+    timeline.reload();
+  });
   const peerRead = timeline.room?.peerReadSeq ?? 0;
   const rows = useMemo(
     () => inquiryRows(timeline.messages, peerRead, timeline.unreadAfter),
     [timeline.messages, peerRead, timeline.unreadAfter],
   );
-  const waitingForSentMessage = sentSeq > (timeline.messages.at(-1)?.seq ?? 0);
-  const hasRoom = !!timeline.room;
-  useLayoutEffect(() => {
-    const field = input.current;
-    if (!field) return;
-    field.style.height = "auto";
-    if (body) field.style.height = field.scrollHeight + 2 + "px";
-  }, [body, hasRoom]);
-  useEffect(() => {
-    if (mutation.pending || !restoreInput.current) return;
-    restoreInput.current = false;
-    if (document.activeElement === document.body || document.activeElement === input.current)
-      input.current?.focus({ preventScroll: true });
-  }, [mutation.pending]);
+  const waitingForSentMessage = composer.sentSeq > (timeline.messages.at(-1)?.seq ?? 0);
   const openedFromWork =
     openCounselorQuotes && !!timeline.room?.serviceQuotesEnabled && !timeline.room.amCustomer;
   const [optionsOverride, setOptionsOpen] = useState<boolean>();
@@ -263,7 +203,6 @@ export function ConversationSession({
   const optionsOpen = optionsOverride ?? openedFromWork;
   const quotesOpen = quotesOverride ?? openedFromWork;
   const quoteTrigger = useRef<HTMLButtonElement>(null);
-  const unsaved = useUnsavedChanges(body);
   const party =
     timeline.room?.amCustomer && timeline.room.counselorId === inboxSearch.counselorId
       ? inboxSearch.chat15Party
@@ -272,37 +211,6 @@ export function ConversationSession({
     inquiryStarters[timeline.room?.purpose?.kind ?? "other"][
       timeline.room?.amCustomer ? "customer" : "counselor"
     ];
-  const insertExample = (example: string) => {
-    if (body || mutation.pending || !timeline.room?.canSend) return;
-    setBody(example);
-    input.current?.focus({ preventScroll: true });
-  };
-  const tooLong = body.length > INQUIRY_BODY_LIMIT;
-  const canSubmit = !tooLong && !!body.trim() && !mutation.pending && !!timeline.room?.canSend;
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!canSubmit) return;
-    restoreInput.current = event.currentTarget.contains(document.activeElement);
-    void mutation.run(
-      `inquiry-message:${roomId}`,
-      { body: body.trim() },
-      async (requestId) => {
-        const result = await send({
-          data: { roomId, body: body.trim(), requestId, expectedActorId: actorId },
-        });
-        if (result.actorId !== actorId) throw new Error("계정이 변경되었습니다.");
-        if (!Number.isSafeInteger(result.seq) || result.seq < 1) throw new Error("전송 실패");
-        return result;
-      },
-      (receipt) => {
-        setSentSeq(receipt.seq);
-        unsaved.clear("");
-        setBody("");
-        scroll.jumpToLatest();
-        timeline.reload();
-      },
-    );
-  };
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="inquiry-conversation">
       <header
@@ -529,8 +437,8 @@ export function ConversationSession({
                       variant="outline"
                       className="w-full break-keep py-3"
                       data-testid="inquiry-example"
-                      disabled={!!body || mutation.pending}
-                      onClick={() => insertExample(starter)}
+                      disabled={!!composer.body || composer.pending}
+                      onClick={() => composer.insertExample(starter)}
                     >
                       {starter}
                     </Button>
@@ -582,14 +490,16 @@ export function ConversationSession({
               전송 완료 · 대화 내용을 불러오고 있어요.
             </p>
           )}
-          <form onSubmit={submit} className="space-y-1">
+          <form onSubmit={composer.submit} className="space-y-1">
             {party && timeline.room.canSend && !timeline.room.peerRestrictedByMe && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!!body || mutation.pending}
-                onClick={() => insertExample(`채팅 상담 15분을 ${party}명으로 이용할 수 있을까요?`)}
+                disabled={!!composer.body || composer.pending}
+                onClick={() =>
+                  composer.insertExample(`채팅 상담 15분을 ${party}명으로 이용할 수 있을까요?`)
+                }
               >
                 채팅 15분 · {party}명 문의 문구 넣기
               </Button>
@@ -599,15 +509,15 @@ export function ConversationSession({
             </label>
             <div className="flex items-end gap-2">
               <textarea
-                ref={input}
+                ref={composer.input}
                 id="inquiry-body"
                 data-testid="inquiry-message-input"
                 className="max-h-[min(8rem,24dvh)] min-h-11 min-w-0 flex-1 resize-none rounded-2xl border border-border bg-secondary/60 px-3.5 py-2.5 text-base leading-6 focus-visible:outline-gold"
                 rows={1}
                 aria-describedby={
-                  mutation.error ? "inquiry-hint inquiry-send-error" : "inquiry-hint"
+                  composer.error ? "inquiry-hint inquiry-send-error" : "inquiry-hint"
                 }
-                aria-invalid={tooLong}
+                aria-invalid={composer.tooLong}
                 autoComplete="off"
                 placeholder={
                   timeline.room.canSend
@@ -616,12 +526,9 @@ export function ConversationSession({
                       : "답장 입력"
                     : "전송 제한 중"
                 }
-                value={body}
-                disabled={mutation.pending || !timeline.room.canSend}
-                onChange={(event) => {
-                  setBody(event.target.value);
-                  if (mutation.error) mutation.clear();
-                }}
+                value={composer.body}
+                disabled={composer.pending || !timeline.room.canSend}
+                onChange={(event) => composer.edit(event.target.value)}
                 onKeyDown={(event) => {
                   if (
                     !inquiryShouldSend(
@@ -631,7 +538,7 @@ export function ConversationSession({
                   )
                     return;
                   event.preventDefault();
-                  if (canSubmit) event.currentTarget.form?.requestSubmit();
+                  if (composer.canSubmit) event.currentTarget.form?.requestSubmit();
                 }}
               />
               <Button
@@ -639,15 +546,19 @@ export function ConversationSession({
                 data-testid="inquiry-send"
                 className="max-w-[40%] rounded-2xl px-3"
                 variant="gold"
-                disabled={!canSubmit}
+                disabled={!composer.canSubmit}
               >
-                {mutation.pending ? "보내는 중" : mutation.error ? "다시 보내기" : "보내기"}
+                {composer.pending ? "보내는 중" : composer.error ? "다시 보내기" : "보내기"}
               </Button>
             </div>
-            <ChatComposerGuide id="inquiry-hint" length={body.length} limit={INQUIRY_BODY_LIMIT} />
-            {mutation.error && (
+            <ChatComposerGuide
+              id="inquiry-hint"
+              length={composer.body.length}
+              limit={INQUIRY_BODY_LIMIT}
+            />
+            {composer.error && (
               <div id="inquiry-send-error">
-                <CatalogFailure message={sendErrorText(mutation.error)} />
+                <CatalogFailure message={composer.error} />
               </div>
             )}
           </form>
@@ -784,260 +695,3 @@ const InquiryBubbles = memo(function InquiryBubbles({
     </ol>
   );
 });
-
-function PeerRestriction({
-  actorId,
-  roomId,
-  restrictedByMe,
-  onChange,
-}: {
-  actorId: string;
-  roomId: string;
-  restrictedByMe: boolean;
-  onChange: () => void;
-}) {
-  const get = useServerFn(getInquiryRestrictionFn);
-  const restrict = useServerFn(restrictInquiryPeerFn);
-  const mutation = useSupportMutation(actorId);
-  const [reason, setReason] = useState("");
-  const [confirmation, setConfirmation] = useState<{
-    restricted: boolean;
-    reason: string;
-    revision: number;
-  } | null>(null);
-  const [needsCheck, setNeedsCheck] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const actionRef = useRef<HTMLButtonElement>(null);
-  const completedReads = useRef(0);
-  const checkAfter = useRef(0);
-  const state = useCommunityLoad(
-    `inquiry-peer-limit:${actorId}:${roomId}`,
-    !mutation.pending,
-    async () => {
-      const result = await get({ data: { roomId } });
-      if (result.actorId !== actorId) throw new Error("계정이 변경되었습니다.");
-      if (
-        typeof result.restricted !== "boolean" ||
-        !Number.isSafeInteger(result.revision) ||
-        result.revision < 0
-      )
-        throw new Error("현재 제한 상태를 확인하지 못했어요.");
-      return { ...result, read: ++completedReads.current };
-    },
-    true,
-    false,
-    () => "현재 제한 상태를 확인하지 못했어요. 다시 불러와 주세요.",
-  );
-  const reloadRestriction = state.reload;
-  useEffect(() => reloadRestriction(), [restrictedByMe, reloadRestriction]);
-  useEffect(() => {
-    if (state.data && state.data.read > checkAfter.current) setNeedsCheck(false);
-  }, [state.data]);
-  const confirmChange = () => {
-    if (
-      !confirmation ||
-      mutation.pending ||
-      needsCheck ||
-      state.loading ||
-      state.error ||
-      state.data?.revision !== confirmation.revision
-    )
-      return;
-    const change = confirmation;
-    setConfirmation(null);
-    setNotice(null);
-    void mutation.run(
-      `inquiry-restrict:${roomId}`,
-      change,
-      async () => {
-        try {
-          const result = await restrict({ data: { roomId, ...change } });
-          if (result.actorId !== actorId || result.revision !== change.revision + 1)
-            throw new Error("변경 결과를 다시 확인해 주세요.");
-          return result;
-        } catch (error) {
-          checkAfter.current = completedReads.current;
-          setNeedsCheck(true);
-          throw error;
-        }
-      },
-      () => {
-        setReason("");
-        setNotice(change.restricted ? "수신을 제한했어요." : "내 수신 제한을 해제했어요.");
-        state.reload();
-        onChange();
-      },
-    );
-  };
-  return (
-    <details className="space-y-3 rounded-xl border p-4">
-      <summary className="cursor-pointer py-2 text-sm font-medium">메시지 수신 제한</summary>
-      <p className="text-xs text-muted-foreground">
-        상대방의 이 문의방 발신을 제한하거나 내가 건 제한을 해제합니다. 예약 차단과 별개이며 대화
-        열람·예약 취소·고객지원은 유지됩니다. 관리자 제한은 관리자 검토로만 해제됩니다.
-      </p>
-      {notice && (
-        <p role="status" data-testid="inquiry-restriction-notice">
-          {notice}
-        </p>
-      )}
-      {mutation.pending && <p role="status">변경 중</p>}
-      {needsCheck && <p role="status">현재 제한 상태를 다시 확인해 주세요.</p>}
-      {state.error ? (
-        <CatalogFailure
-          message={notice ? "변경은 저장됐어요. 현재 상태를 다시 불러와 주세요." : state.error}
-          retry={state.reload}
-        />
-      ) : (
-        state.data?.actorId === actorId && (
-          <>
-            <p className="text-sm" data-testid="inquiry-restriction-status">
-              내 수신 제한: {state.data.restricted ? "사용 중" : "사용 안 함"}
-            </p>
-            <label className="block space-y-2 text-sm">
-              제한 또는 해제 사유
-              <input
-                className={catalogFieldClass}
-                maxLength={500}
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </label>
-            <Button
-              ref={actionRef}
-              variant="outline"
-              disabled={mutation.pending || needsCheck || state.loading || !reason.trim()}
-              onClick={() => {
-                if (!state.data) return;
-                setConfirmation({
-                  restricted: !state.data.restricted,
-                  reason: reason.trim(),
-                  revision: state.data.revision,
-                });
-              }}
-            >
-              {state.data.restricted ? "내가 설정한 제한 해제" : "상대 메시지 제한"}
-            </Button>
-            <Button variant="outline" disabled={mutation.pending} onClick={state.reload}>
-              제한 상태 새로고침
-            </Button>
-          </>
-        )
-      )}
-      {mutation.error && <CatalogFailure message={safeActionError(new Error(mutation.error))} />}
-      <AlertDialog
-        open={confirmation !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirmation(null);
-        }}
-      >
-        <AlertDialogContent
-          className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto"
-          onCloseAutoFocus={(event) => {
-            const action = actionRef.current;
-            if (action?.isConnected && !action.disabled) {
-              event.preventDefault();
-              action.focus();
-            }
-          }}
-        >
-          <AlertDialogTitle>
-            {confirmation?.restricted ? "상대 메시지를 제한할까요?" : "내 수신 제한을 해제할까요?"}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {confirmation?.restricted
-              ? "이 문의방에서 상대방이 보내는 새 메시지를 제한해요. 이전 대화와 예약은 유지돼요."
-              : "내가 설정한 제한을 해제해요. 상대방이나 관리자가 설정한 제한은 따로 적용돼요."}
-          </AlertDialogDescription>
-          {confirmation && state.data?.revision !== confirmation.revision && (
-            <p role="status">상태가 바뀌었어요. 닫고 현재 상태를 확인해 주세요.</p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={
-                mutation.pending ||
-                needsCheck ||
-                state.loading ||
-                !!state.error ||
-                state.data?.revision !== confirmation?.revision
-              }
-              onClick={confirmChange}
-            >
-              {confirmation?.restricted ? "제한하기" : "해제하기"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </details>
-  );
-}
-function ReportInquiry({
-  actorId,
-  roomId,
-  message,
-}: {
-  actorId: string;
-  roomId: string;
-  message: InquiryMessage;
-}) {
-  const [reason, setReason] = useState<"harassment" | "privacy" | "spam" | "other">("harassment");
-  const [detail, setDetail] = useState("");
-  const [reported, setReported] = useState(false);
-  const mutation = useSupportMutation(actorId);
-  const report = useServerFn(reportInquiryMessageFn);
-  const submit = () =>
-    void mutation.run(
-      `inquiry-report:${roomId}:${message.seq}`,
-      { reason, detail },
-      async () => {
-        const result = await report({ data: { roomId, messageSeq: message.seq, reason, detail } });
-        if (result.actorId !== actorId) throw new Error("계정이 변경되었습니다.");
-        return result;
-      },
-      () => setReported(true),
-    );
-  return (
-    <details className="group max-w-sm space-y-2 text-xs open:my-2 open:rounded-xl open:border open:p-3">
-      <summary
-        title="메시지 신고"
-        className="absolute right-0 top-0 flex size-9 cursor-pointer list-none items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground group-open:static group-open:w-fit group-open:gap-2"
-      >
-        <Flag aria-hidden="true" className="size-3.5" />
-        <span className="sr-only group-open:not-sr-only">메시지 신고</span>
-      </summary>
-      {reported ? (
-        <p role="status">신고를 접수했어요. 검토 후 조치하며 예약은 유지돼요.</p>
-      ) : (
-        <>
-          <label className="block">
-            신고 이유
-            <select
-              className={catalogFieldClass}
-              value={reason}
-              onChange={(e) => setReason(e.target.value as typeof reason)}
-            >
-              <option value="harassment">괴롭힘</option>
-              <option value="privacy">개인정보 노출</option>
-              <option value="spam">광고·도배</option>
-              <option value="other">기타</option>
-            </select>
-          </label>
-          <label className="block">
-            신고 설명 (선택)
-            <textarea
-              className={catalogFieldClass}
-              maxLength={500}
-              value={detail}
-              onChange={(e) => setDetail(e.target.value)}
-            />
-          </label>
-          <Button size="sm" variant="outline" disabled={mutation.pending} onClick={submit}>
-            신고 접수
-          </Button>
-        </>
-      )}
-      {mutation.error && <CatalogFailure message={safeActionError(new Error(mutation.error))} />}
-    </details>
-  );
-}

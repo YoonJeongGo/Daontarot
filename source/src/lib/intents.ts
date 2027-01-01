@@ -167,6 +167,7 @@ export const intentReactionSchema = z.object({
   liked: z.boolean(),
   requestId: id,
 });
+export type IntentReaction = Omit<z.infer<typeof intentReactionSchema>, "requestId">;
 export const intentReportSchema = intentReactionSchema.omit({ liked: true }).extend({
   reason: z.enum(["privacy", "abuse", "spam", "other"]),
   detail: z.string().trim().min(5).max(500),
@@ -192,3 +193,13 @@ export function intentNotice(message: string) {
     return "이 내용을 볼 수 없거나 변경 권한이 없어요.";
   return "저장하지 못했어요. 입력한 내용을 확인한 뒤 다시 시도해 주세요.";
 }
+
+export const intentTitle = (kind: IntentKind) =>
+  kind === "prediction" ? "상담사 전망" : "소원 모음";
+
+export const intentReportReasons: Record<string, string> = {
+  privacy: "개인정보",
+  abuse: "욕설·괴롭힘",
+  spam: "광고",
+  other: "기타",
+};

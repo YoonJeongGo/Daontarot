@@ -2,17 +2,10 @@ import { BookingConnectionFailure } from "@/components/reserve/booking-connectio
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { addMonths, eachDayOfInterval, endOfMonth, format } from "date-fns";
+import { format } from "date-fns";
+import { ConsultSchedule } from "@/components/consult-schedule";
+import { useConsultCalendar, useConsultSchedule } from "@/hooks/use-consult-schedule";
 import {
-  applyDateAvailability,
-  bookingTimeFilter,
-  dateBusinessWindows,
-  kstParts,
-  isPastBookingSlot,
-} from "@/lib/booking-slots";
-import { useDateScheduleRules, weekDateRange } from "@/lib/use-date-schedule-rules";
-import {
-  consultPrefillWeekOffset,
   parseConsultSearch,
   consultReturn,
   consultProfileReturn,
@@ -29,7 +22,7 @@ import {
 import { BookingAttemptNotice } from "@/components/booking-attempt-notice";
 import { BookingRestrictionNotice } from "@/components/booking-restriction-notice";
 import { TarotistReviews } from "@/components/tarotist-reviews";
-import { Clock, ArrowRight, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { Button } from "@/components/ui/button";
@@ -43,7 +36,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useActiveAvailability, useBookedSlots } from "@/hooks/use-consult-availability";
 import {
   checkConsultBooking,
   submitConsultBooking,
@@ -53,8 +45,6 @@ import {
 } from "@/lib/consult-data";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast-dedupe";
-import { WEEKDAY_LABELS } from "@/lib/format-booking-date";
-import { mergeBusinessHoursForDate } from "@/lib/merge-business-hours";
 import { saveDisplayNameFn } from "@/lib/profile.functions";
 import { validateProfileName } from "@/lib/profile-validation";
 
@@ -177,19 +167,8 @@ function ConsultContent({
   const tarotistCardRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   // 자동 스크롤은 prefill 진입 시 1회만 수행
   const didAutoFocusRef = useRef(false);
-  const [weekOffset, setWeekOffset] = useState(() =>
-    consultPrefillWeekOffset(initialSelectedDate ?? prefillDate),
-  );
-  const [monthStart, setMonthStart] = useState<string | null>(null);
-  const todayKey = kstParts().dateKey;
-  const currentMonthStart = todayKey.slice(0, 7) + "-01";
-  const visibleRange = monthStart
-    ? { from: monthStart, to: format(endOfMonth(new Date(monthStart + "T12:00:00")), "yyyy-MM-dd") }
-    : weekDateRange(weekOffset);
-  const [selectedDate, setSelectedDate] = useState<string | null>(
-    initialSelectedDate ?? prefillDate ?? null,
-  );
-  const [selectedTime, setSelectedTime] = useState<string | null>(prefillTime ?? null);
+  const calendar = useConsultCalendar(initialSelectedDate ?? prefillDate, prefillTime);
+  const { selectedDate, selectedTime, restore } = calendar;
   const [partySize, setPartySize] = useState<ConsultPartySize>(routeSearch.partySize ?? 1);
   const [offerRevision, refreshOffers] = useState(0);
   const [pendingAttempt, setPendingAttempt] = useState<BookingAttempt | null>(null);
@@ -211,16 +190,10 @@ function ConsultContent({
     if (lastRouteKey.current === routeKey) return;
     lastRouteKey.current = routeKey;
     if (bookingInFlight.current || pendingAttempt) return;
-    if (prefillDate !== lastRouteDate.current && prefillDate) {
-      const target = prefillDate < todayKey ? todayKey : prefillDate;
-      setMonthStart((current) => current && target.slice(0, 7) + "-01");
-    }
+    restore(prefillDate, prefillTime, prefillDate !== lastRouteDate.current);
     lastRouteDate.current = prefillDate;
     setPartySize(prefillPartySize ?? 1);
     setSelected(prefillTarotistId ?? null);
-    setSelectedDate(prefillDate ?? null);
-    setSelectedTime(prefillTime ?? null);
-    setWeekOffset(consultPrefillWeekOffset(prefillDate));
   }, [
     routeKey,
     pendingAttempt,
@@ -228,7 +201,7 @@ function ConsultContent({
     prefillTarotistId,
     prefillDate,
     prefillTime,
-    todayKey,
+    restore,
   ]);
   const retainSelection = (patch: Partial<ConsultSearch>) => {
     const next = parseConsultSearch({ ...publicSelection, ...patch });
@@ -254,54 +227,8 @@ function ConsultContent({
   }, [profileUserId]);
   const [submitting, setSubmitting] = useState(false);
   const [restrictedTarotist, setRestrictedTarotist] = useState<string | null>(null);
-  const dateSchedule = useDateScheduleRules(selected, selectedDate, visibleRange);
-  const { availability, weeklyStatus, loadingAvailability, retryWeekly } =
-    useActiveAvailability(selected);
-  // 예약 시작시간/예약 종료시간 필터 — 노출할 시간대를 좁혀줍니다.
-  const [timeFrom, setTimeFrom] = useState<string>("");
-  const [timeTo, setTimeTo] = useState<string>("");
-
-  const {
-    invalid: timeRangeInvalid,
-    from: filterFrom,
-    to: filterTo,
-  } = bookingTimeFilter(timeFrom, timeTo);
-
-  const { bookedTimes, loadingSlots, slotError, retrySlots } = useBookedSlots(
-    selected,
-    selectedDate,
-    filterFrom,
-    filterTo,
-  );
-  const scheduleReady = weeklyStatus === "ready" && !dateSchedule.loading && !dateSchedule.error;
-  const rulesForDate = (date: string) =>
-    dateSchedule.rules.filter((rule) => rule.schedule_date === date);
-  const slotsForDate = (date: string, weekday: number) =>
-    applyDateAvailability(availability, rulesForDate(date), weekday);
-  const daySlots =
-    selectedDate && scheduleReady
-      ? slotsForDate(selectedDate, new Date(selectedDate + "T00:00:00").getDay())
-      : [];
-  const selectedDateIsDayOff = !!selectedDate && scheduleReady && daySlots.length === 0;
-
-  const visibleSlots = daySlots.filter(
-    (slot) => (!filterFrom || slot >= filterFrom) && (!filterTo || slot <= filterTo),
-  );
-
-  // 선택된 날짜(요일) 의 운영시간을 병합/중복 제거해 사용자에게 요약 노출.
-  // - 같은 요일에 등록된 여러 블록이 겹치거나 맞붙어 있으면 하나의 구간으로 합친다.
-  // - 운영자가 admin 에서 블록을 늘리거나 줄여도 이 요약은 즉시 그 결과를 반영한다.
-  // /checkout 의 운영시간 요약과 단일 소스를 공유한다.
-  const mergedBusinessHours = mergeBusinessHoursForDate(
-    selectedDate && scheduleReady
-      ? dateBusinessWindows(
-          availability,
-          rulesForDate(selectedDate),
-          new Date(`${selectedDate}T00:00:00Z`).getUTCDay(),
-        )
-      : [],
-    selectedDate,
-  );
+  const schedule = useConsultSchedule(selected, calendar);
+  const { selectedSlotReady, checkingSchedule, scheduleError } = schedule;
 
   useEffect(() => {
     let current = true;
@@ -418,29 +345,6 @@ function ConsultContent({
     focusTarotistCard(effectivePrefillId);
   }, [effectivePrefillId, loadingList, focusTarotistCard]);
 
-  // 휴무일은 초기화하되, 요청한 시각을 다른 시각으로 바꾸지 않는다.
-  // 선택한 시각이 운영 시간과 맞지 않으면 아래에서 직접 다시 선택하도록 안내한다.
-  useEffect(() => {
-    if (selectedDateIsDayOff && (availability.length > 0 || dateSchedule.rules.length > 0)) {
-      setSelectedDate(null);
-      setSelectedTime(null);
-      setTimeFrom("");
-      setTimeTo("");
-    }
-  }, [selectedDateIsDayOff, selectedDate, availability, dateSchedule.rules]);
-
-  const days = eachDayOfInterval({
-    start: new Date(visibleRange.from + "T12:00:00"),
-    end: new Date(visibleRange.to + "T12:00:00"),
-  });
-  const browseCalendar = (step: -1 | 1) => {
-    if (monthStart) {
-      setMonthStart(format(addMonths(days[0], step), "yyyy-MM-01"));
-    } else {
-      setWeekOffset((week) => Math.max(0, week + step));
-    }
-  };
-
   const selectedTarotist = tarotists.find((t) => t.id === selected);
   const offer = readBookingOffer(selectedTarotist?.booking_offer);
   const validParty = typeof partySize === "number" && offer.partySizes.includes(partySize);
@@ -448,44 +352,7 @@ function ConsultContent({
     ? estimateBookingPrice(selectedTarotist?.price_30min, partySize)
     : null;
 
-  // 그레이아웃 판정용 헬퍼.
-  //  - 과거 날짜는 항상 선택 불가.
-  //  - 선택된 상담사의 가용 요일에 포함되지 않는 날짜도 선택 불가
-  //    (availability 가 아직 로드되지 않은 경우는 비활성으로 처리하지 않음).
-  // 상담사 선택 후 가용시간 데이터가 한 건도 없는 상태 (로딩 완료 후)
-  const noAvailabilityForTarotist =
-    !!selected &&
-    scheduleReady &&
-    availability.length === 0 &&
-    !dateSchedule.rules.some((rule) => rule.kind === "override");
-
-  // 같은 날(오늘) 선택 시 이미 지나간 시간은 후보에서 제외.
-  const nowHHMM = kstParts().time;
-  const isToday = selectedDate === todayKey;
-  const pastSlotsCount = isToday ? daySlots.filter((s) => s <= nowHHMM).length : 0;
-
-  // 최종 후보: 운영시간/필터 통과 + 지나간 시간 제외 + 예약된 시간 제외.
-  const availableSlots = visibleSlots.filter((s) => {
-    if (loadingSlots || slotError) return false;
-    if (isPastBookingSlot(selectedDate ?? "", s)) return false;
-    if (bookedTimes.includes(s)) return false;
-    return true;
-  });
-  const checkingSchedule = loadingSlots || loadingAvailability || dateSchedule.loading;
-  const scheduleError = slotError || weeklyStatus === "error" || !!dateSchedule.error;
-  const selectedSlotReady = !!selectedTime && availableSlots.includes(selectedTime);
   const currentStep = !selectedTarotist ? 0 : !validParty || !selectedSlotReady ? 1 : 2;
-  const hiddenBookedCount = visibleSlots.filter((s) => bookedTimes.includes(s)).length;
-  // 날짜 변경 시 시간 필터/선택 시간 동기화 — 이전 날짜에 맞춰져 있던
-  // timeFrom / timeTo 가 새 날짜에서 의도치 않게 모든 슬롯을 가려 버리는
-  // 사고를 막는다.
-  const handleSelectDate = (key: string) => {
-    setSelectedDate(key);
-    setSelectedTime(null);
-    setTimeFrom("");
-    setTimeTo("");
-    retainSelection({ date: key, time: undefined });
-  };
 
   const acceptOutcome = (outcome: BookingCreateOutcome) => {
     if (!active.current) return;
@@ -539,7 +406,7 @@ function ConsultContent({
       toast.error("상담 인원과 금액을 확인해 주세요.");
       return;
     }
-    if (!availableSlots.includes(selectedTime) || isPastBookingSlot(selectedDate, selectedTime)) {
+    if (!schedule.canSubmit()) {
       toast.error("선택한 시간을 다시 확인해주세요");
       return;
     }
@@ -809,381 +676,7 @@ function ConsultContent({
               <TarotistReviews tarotistId={selectedTarotist.id} />
             </div>
           )}
-          {selected && (
-            <section className="mb-12 animate-in fade-in slide-in-from-bottom-4 duration-500">
-              <h2 className="font-display text-xl font-semibold mb-4 flex items-center gap-2">
-                <span className="w-7 h-7 rounded-full bg-gold-gradient text-gold-foreground text-sm flex items-center justify-center font-semibold">
-                  2
-                </span>
-                날짜와 시간 선택
-              </h2>
-
-              <div className="@container rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-5">
-                <div role="group" aria-label="달력 보기" className="mb-4 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={!monthStart}
-                    onClick={() => {
-                      if (!monthStart) return;
-                      setWeekOffset(consultPrefillWeekOffset(selectedDate ?? monthStart));
-                      setMonthStart(null);
-                    }}
-                    className="min-h-11 rounded-md border px-3 py-1.5 text-sm aria-pressed:border-gold aria-pressed:text-gold"
-                  >
-                    주간
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={!!monthStart}
-                    onClick={() => {
-                      if (!monthStart) {
-                        const anchor =
-                          selectedDate && selectedDate >= todayKey
-                            ? selectedDate
-                            : visibleRange.from;
-                        setMonthStart(anchor.slice(0, 7) + "-01");
-                      }
-                    }}
-                    className="min-h-11 rounded-md border px-3 py-1.5 text-sm aria-pressed:border-gold aria-pressed:text-gold"
-                  >
-                    월간
-                  </button>
-                </div>
-                <div className="flex items-center justify-between mb-4">
-                  <button
-                    aria-label={monthStart ? "이전 달" : "이전 주"}
-                    onClick={() => browseCalendar(-1)}
-                    className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-accent/50 disabled:opacity-30"
-                    disabled={monthStart ? monthStart <= currentMonthStart : weekOffset === 0}
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                  <span aria-live="polite" className="text-sm font-medium text-gold">
-                    {monthStart
-                      ? format(days[0], "yyyy년 M월")
-                      : `${format(days[0], "M월 d일")} – ${format(days[days.length - 1], "M월 d일")}`}
-                  </span>
-                  <button
-                    aria-label={monthStart ? "다음 달" : "다음 주"}
-                    onClick={() => browseCalendar(1)}
-                    className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-accent/50"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
-
-                <div
-                  className={`grid grid-cols-[repeat(auto-fit,minmax(2.5rem,1fr))] gap-1.5 mb-6 ${monthStart ? "@min-[22rem]:grid-cols-7" : ""}`}
-                  data-testid="consult-date-grid"
-                >
-                  {monthStart &&
-                    Array.from({ length: days[0].getDay() }, (_, index) => (
-                      <span key={index} aria-hidden="true" className="hidden @min-[22rem]:block" />
-                    ))}
-                  {days.map((d) => {
-                    // Match the local day/weekday labels; UTC slicing turns
-                    // early-morning Korean dates into the previous calendar day.
-                    const key = format(d, "yyyy-MM-dd");
-                    const isSelected = selectedDate === key;
-                    const isPast = key < todayKey;
-                    const scheduleLoading = loadingAvailability || dateSchedule.loading;
-                    const scheduleUnavailable =
-                      scheduleLoading || weeklyStatus === "error" || !!dateSchedule.error;
-                    const noAvailability =
-                      !isPast &&
-                      scheduleReady &&
-                      (monthStart !== null ||
-                        availability.length > 0 ||
-                        dateSchedule.rules.some((rule) => rule.schedule_date === key)) &&
-                      slotsForDate(key, d.getDay()).length === 0;
-                    const disabled = isPast || scheduleUnavailable || noAvailability;
-                    return (
-                      <button
-                        key={key}
-                        data-date={key}
-                        aria-label={`${format(d, "yyyy년 M월 d일")} ${WEEKDAY_LABELS[d.getDay()]}요일${noAvailability ? " 휴무" : ""}`}
-                        aria-current={key === todayKey ? "date" : undefined}
-                        aria-pressed={isSelected}
-                        onClick={() => {
-                          if (disabled) return;
-                          handleSelectDate(key);
-                        }}
-                        disabled={disabled}
-                        title={
-                          isPast
-                            ? "지난 날짜는 선택할 수 없습니다"
-                            : scheduleLoading
-                              ? "일정을 확인하고 있어요"
-                              : weeklyStatus === "error" || dateSchedule.error
-                                ? "일정을 다시 확인해주세요"
-                                : noAvailability
-                                  ? "이 날짜는 상담 가능한 시간이 없습니다"
-                                  : undefined
-                        }
-                        className={`flex flex-col items-center justify-center py-3 rounded-lg border transition-all ${
-                          disabled
-                            ? "border-border bg-muted/20 text-muted-foreground/60 cursor-not-allowed"
-                            : isSelected
-                              ? "border-gold bg-gold/15 text-gold"
-                              : "border-border bg-secondary/30 hover:border-gold/40"
-                        }`}
-                      >
-                        <span className="text-xs text-muted-foreground">
-                          {WEEKDAY_LABELS[d.getDay()]}
-                        </span>
-                        <span className="font-display text-lg font-semibold">{d.getDate()}</span>
-                        {isSelected && (
-                          <span aria-hidden="true" className="text-xs font-semibold">
-                            선택
-                          </span>
-                        )}
-                        {noAvailability && (
-                          <span className="mt-0.5 text-[9px] text-muted-foreground/70">휴무</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {weeklyStatus === "error" && (
-                  <p role="alert" className="mb-3 text-sm text-destructive">
-                    기본 운영시간을 확인하지 못했습니다.{" "}
-                    <button type="button" onClick={retryWeekly} className="underline">
-                      운영시간 다시 확인
-                    </button>
-                  </p>
-                )}
-                {dateSchedule.error && (
-                  <p role="alert" className="mb-3 text-sm text-destructive">
-                    {dateSchedule.error}{" "}
-                    <button type="button" onClick={dateSchedule.retry} className="underline">
-                      다시 확인
-                    </button>
-                  </p>
-                )}
-                {noAvailabilityForTarotist && (
-                  <p
-                    data-testid="consult-no-availability-notice"
-                    role="alert"
-                    className="mb-3 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
-                  >
-                    해당 타로 선생님은 아직 가용시간이 등록되지 않았어요. 다른 타로 선생님을 선택해
-                    주세요.
-                  </p>
-                )}
-
-                {selectedDate && (
-                  <>
-                    <p className="text-sm text-gold mb-3 flex items-center gap-2">
-                      <Clock className="h-4 w-4" />
-                      상담 가능 시간
-                    </p>
-                    <div
-                      data-testid="consult-business-hours-summary"
-                      className="mb-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
-                    >
-                      <span>운영시간:</span>
-                      {mergedBusinessHours.length === 0 ? (
-                        <span data-testid="consult-business-hours-empty">
-                          등록된 운영시간이 없습니다
-                        </span>
-                      ) : (
-                        mergedBusinessHours.map((r) => (
-                          <span
-                            key={`${r.start}-${r.end}`}
-                            data-testid={`business-hours-range-${r.start}-${r.end}`}
-                            className="px-2 py-0.5 rounded-md border border-gold/30 bg-gold/10 text-gold font-medium"
-                          >
-                            {r.start}–{r.end}
-                          </span>
-                        ))
-                      )}
-                    </div>
-                    {selectedDateIsDayOff && (
-                      <p
-                        data-testid="consult-dayoff-notice"
-                        role="alert"
-                        className="mb-3 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
-                      >
-                        선택한 날짜는 휴무일입니다. 달력에서 다른 날짜를 선택해 주세요.
-                      </p>
-                    )}
-                    <p className="mb-2 text-sm" id="consult-filter-help">
-                      원하는 시작 시간대만 보기 (선택)
-                    </p>
-                    <div className="mb-4 flex flex-wrap items-end gap-2">
-                      <div className="min-w-0 flex-1 basis-28 sm:max-w-44">
-                        <label
-                          htmlFor="consult-time-from"
-                          className="block text-xs text-muted-foreground mb-1"
-                        >
-                          몇 시부터
-                        </label>
-                        <Input
-                          type="time"
-                          id="consult-time-from"
-                          aria-describedby={
-                            timeRangeInvalid
-                              ? "consult-filter-help consult-filter-error"
-                              : "consult-filter-help"
-                          }
-                          aria-invalid={timeRangeInvalid}
-                          data-testid="consult-time-from"
-                          value={timeFrom}
-                          disabled={selectedDateIsDayOff}
-                          onChange={(e) => {
-                            setTimeFrom(e.target.value);
-                            if (selectedTime) retainSelection({ time: undefined });
-                            setSelectedTime(null);
-                          }}
-                          className="bg-input/50 border-gold/40 px-1 sm:px-3"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1 basis-28 sm:max-w-44">
-                        <label
-                          htmlFor="consult-time-to"
-                          className="block text-xs text-muted-foreground mb-1"
-                        >
-                          몇 시까지
-                        </label>
-                        <Input
-                          type="time"
-                          id="consult-time-to"
-                          aria-describedby={
-                            timeRangeInvalid
-                              ? "consult-filter-help consult-filter-error"
-                              : "consult-filter-help"
-                          }
-                          aria-invalid={timeRangeInvalid}
-                          data-testid="consult-time-to"
-                          value={timeTo}
-                          disabled={selectedDateIsDayOff}
-                          onChange={(e) => {
-                            setTimeTo(e.target.value);
-                            if (selectedTime) retainSelection({ time: undefined });
-                            setSelectedTime(null);
-                          }}
-                          className="bg-input/50 border-gold/40 px-1 sm:px-3"
-                        />
-                      </div>
-                      {(timeFrom || timeTo) && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={selectedDateIsDayOff}
-                          onClick={() => {
-                            setTimeFrom("");
-                            setTimeTo("");
-                          }}
-                        >
-                          시간 필터 초기화
-                        </Button>
-                      )}
-                    </div>
-                    {timeRangeInvalid && (
-                      <p
-                        id="consult-filter-error"
-                        data-testid="consult-time-range-invalid"
-                        role="alert"
-                        className="mb-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-                      >
-                        시작시간이 종료시간보다 늦습니다. 범위를 수정할 때까지 예약 가능한 시간을
-                        모두 보여 드려요.
-                      </p>
-                    )}
-                    {slotError && (
-                      <p role="alert" className="mb-3 text-sm text-destructive">
-                        예약된 시간을 확인하지 못했습니다. 확인 전에는 예약할 수 없습니다.{" "}
-                        <button type="button" className="underline" onClick={retrySlots}>
-                          다시 확인
-                        </button>
-                      </p>
-                    )}
-                    {/* 예약 가능 조건 요약 — 사용자가 슬롯을 클릭하기 전에 규칙을 한눈에 본다 */}
-                    <div
-                      data-testid="consult-availability-rules"
-                      className="mb-3 rounded-lg border border-gold/20 bg-secondary/20 px-3 py-2.5 text-xs text-muted-foreground"
-                    >
-                      <p>
-                        상담은 {BOOKING_DURATION_MIN}분이에요. 지난 시간과 이미 예약된 시간은
-                        제외했어요.
-                      </p>
-                      <ul className="space-y-1 list-disc list-inside">
-                        {isToday && pastSlotsCount > 0 && (
-                          <li data-testid="consult-past-slots-hidden">
-                            오늘 기준으로{" "}
-                            <span className="text-gold font-medium">{pastSlotsCount}개</span> 시간이
-                            이미 지나 숨겨졌어요.
-                          </li>
-                        )}
-                        {hiddenBookedCount > 0 && (
-                          <li data-testid="consult-booked-slots-hidden">
-                            이미 예약된{" "}
-                            <span className="text-gold font-medium">{hiddenBookedCount}개</span>{" "}
-                            시간이 숨겨졌어요.
-                          </li>
-                        )}
-                      </ul>
-                    </div>
-                    <p className="mb-2 text-sm font-semibold" role="status">
-                      {format(new Date(selectedDate + "T12:00:00"), "yyyy년 M월 d일")} · 한국 시간
-                      {!loadingSlots &&
-                        !slotError &&
-                        availableSlots.length > 0 &&
-                        ` · ${availableSlots.length}개 가능`}
-                    </p>
-                    <div
-                      className="grid grid-cols-[repeat(auto-fit,minmax(4rem,1fr))] gap-2"
-                      role="group"
-                      aria-label="상담 시작 시간"
-                    >
-                      {availableSlots.length === 0 && (
-                        <p
-                          data-testid="consult-no-slots"
-                          role="status"
-                          className="col-span-full text-sm text-muted-foreground py-4 text-center"
-                        >
-                          {loadingSlots
-                            ? "예약된 시간을 확인하고 있습니다."
-                            : slotError
-                              ? "예약 가능 시간을 다시 확인해 주세요."
-                              : availability.length === 0
-                                ? "해당 타로 선생님은 아직 가용시간이 등록되지 않았어요."
-                                : daySlots.length === 0
-                                  ? "선택한 날짜는 휴무일입니다. 다른 날짜를 선택해주세요."
-                                  : hiddenBookedCount > 0
-                                    ? "선택한 시간대의 모든 시간이 이미 예약되었습니다. 다른 날짜나 시간대를 선택해주세요."
-                                    : "선택한 시간대에 예약 가능한 시간이 없습니다."}
-                        </p>
-                      )}
-                      {availableSlots.map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          aria-pressed={selectedTime === t}
-                          data-testid={`slot-${t}`}
-                          onClick={() => {
-                            setSelectedTime(t);
-                            retainSelection({ time: t });
-                          }}
-                          disabled={loadingSlots || selectedDateIsDayOff}
-                          className={`min-h-11 py-2.5 rounded-lg border text-sm transition-all ${
-                            selectedTime === t
-                              ? "border-gold bg-gold/15 text-gold font-medium"
-                              : "border-border bg-secondary/30 hover:border-gold/40"
-                          }`}
-                        >
-                          {selectedTime === t && <span aria-hidden="true">✓ </span>}
-                          {t}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            </section>
-          )}
+          {selected && <ConsultSchedule schedule={schedule} retainSelection={retainSelection} />}
 
           {/* Step 3: 정보 입력 */}
           {user && selected && selectedDate && selectedTime && (
@@ -1299,12 +792,7 @@ function ConsultContent({
                   aria-busy={submitting}
                   onClick={handleBooking}
                   disabled={
-                    submitting ||
-                    !!pendingAttempt ||
-                    loadingSlots ||
-                    slotError ||
-                    !availableSlots.includes(selectedTime) ||
-                    totalPrice === null
+                    submitting || !!pendingAttempt || !selectedSlotReady || totalPrice === null
                   }
                 >
                   {submitting ? (

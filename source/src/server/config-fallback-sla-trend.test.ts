@@ -3,11 +3,13 @@ import {
   summarizeSlaTrend,
   isoWeekKey,
   monthKey,
+  resolveTrendRange,
+} from "@/lib/config-fallback-sla";
+import {
   UNASSIGNED,
   type AlertStatusHistoryRow,
-  resolveTrendRange,
   type ConfigFallbackAlertRow,
-} from "@/routes/admin.config-fallback-alerts";
+} from "@/lib/config-fallback-alerts";
 
 const base = {
   correlation_id: "c",

@@ -1,11 +1,9 @@
 import { describe, it, expect } from "vitest";
+import { comparePeriods, previousPeriod, summarizePeriod } from "@/lib/config-fallback-sla";
 import {
-  comparePeriods,
-  previousPeriod,
-  summarizePeriod,
   type AlertStatusHistoryRow,
   type ConfigFallbackAlertRow,
-} from "@/routes/admin.config-fallback-alerts";
+} from "@/lib/config-fallback-alerts";
 
 const base = {
   correlation_id: "c",

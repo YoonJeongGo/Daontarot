@@ -15,7 +15,8 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 vi.mock("@/lib/presence-lifecycle", () => ({ stopCurrentTarotistPresence: vi.fn() }));
-import { AuthProvider, useAuth } from "./auth";
+import { AuthProvider } from "./auth-provider";
+import { useAuth } from "./auth";
 
 let latestAuth: ReturnType<typeof useAuth>;
 function Probe() {

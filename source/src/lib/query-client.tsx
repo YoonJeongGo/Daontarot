@@ -1,9 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createAppQueryClient } from "./query-cache";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useMemo, type ReactNode } from "react";
-
-export function createAppQueryClient() {
-  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
-}
 
 /** Each SSR router owns its client; each authenticated browser identity gets
  * another isolated client. Discard caches and in-flight work on identity exit. */

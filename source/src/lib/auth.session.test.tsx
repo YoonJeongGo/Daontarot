@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({ getSession: vi.fn(), subscribe: vi.fn(), unsub
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { auth: { getSession: mocks.getSession, onAuthStateChange: mocks.subscribe } },
 }));
-import { AuthProvider, useAuth } from "./auth";
+import { AuthProvider } from "./auth-provider";
+import { useAuth } from "./auth";
 
 let listener: (event: string, session: Session | null) => void;
 let resolveSession: (value: { data: { session: Session | null } }) => void;

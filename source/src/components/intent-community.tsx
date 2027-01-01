@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useRouterState } from "@tanstack/react-router";
-import { resolveLoginRedirect } from "@/lib/login-redirect";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { useAdminAccess } from "@/hooks/use-admin-access";
 import { useForumLoad } from "@/lib/use-forum-load";
 import { useSupportMutation } from "@/lib/support-client";
-import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 import { announceCommunityChange } from "@/lib/use-community-load";
 import * as api from "@/lib/intents.functions";
 import {
   intentFilterChange,
+  intentTitle,
+  type IntentDetail,
   intentListRequest,
   intentListReturn,
   intentPostSearch,
@@ -17,36 +15,15 @@ import {
   intentTopics,
   type IntentKind,
   type IntentSearch,
-  type IntentPost,
-  type IntentComment,
-  type IntentReport,
 } from "@/lib/intents";
-import { SiteHeader } from "./site-header";
-import { SiteFooter } from "./site-footer";
 import { Button } from "./ui/button";
 import { IntentTime } from "./intent-time";
 import { IntentShare } from "./intent-share";
 import { IntentAuthor } from "./intent-author";
-import { PredictionOpinions, PredictionOpinionModeration } from "./prediction-opinions";
-import {
-  IntentCommentEditor,
-  type IntentCommentControl,
-  type IntentCommentWork,
-} from "./intent-comment-editor";
 import {
   classifyIntentCommentFailure,
-  intentCommentNotices,
   safeIntentCommentError,
 } from "@/lib/intent-comment-feedback";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogAction,
-  AlertDialogCancel,
-} from "./ui/alert-dialog";
 import {
   SupportFeedback,
   AuthConnectionRetry,
@@ -55,89 +32,11 @@ import {
   supportInput,
   supportPanel,
 } from "./support-ui";
+import { setIntentReaction } from "@/lib/intent-reaction";
+import { IntentFrame, IntentSignIn, IntentTopic } from "./intent-ui";
+import { IntentDetailView } from "./intent-detail";
+import { IntentEditor } from "./intent-editor";
 
-const titleFor = (kind: IntentKind) => (kind === "prediction" ? "상담사 전망" : "소원 모음");
-
-function setReaction(
-  mutation: ReturnType<typeof useSupportMutation>,
-  owner: string | null,
-  postId: string,
-  targetKind: "post" | "comment",
-  targetId: string,
-  liked: boolean,
-  updated: () => void,
-) {
-  if (!owner) return;
-  const payload = { postId, targetKind, targetId, liked };
-  void mutation.run(
-    "intent-react",
-    payload,
-    (requestId) => api.intentReactFn({ data: { ...payload, requestId, expectedActorId: owner } }),
-    updated,
-  );
-}
-const reportReasons: Record<string, string> = {
-  privacy: "개인정보",
-  abuse: "욕설·괴롭힘",
-  spam: "광고",
-  other: "기타",
-};
-function Frame({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <>
-      <SiteHeader />
-      <main className="container mx-auto max-w-4xl space-y-6 px-4 py-6 pb-36">
-        <h1 className="text-2xl font-bold">{title}</h1>
-        {children}
-      </main>
-      <SiteFooter />
-    </>
-  );
-}
-function useIntentReturn(kind: IntentKind) {
-  const listPath = kind === "prediction" ? "/predictions" : "/wishes";
-  const currentPath = useRouterState({
-    select: (state) =>
-      state.location.pathname === listPath
-        ? `${state.location.pathname}${state.location.searchStr}`
-        : listPath,
-  });
-  return resolveLoginRedirect(currentPath) ?? listPath;
-}
-function SignIn({ kind }: { kind: IntentKind }) {
-  const returnPath = useIntentReturn(kind);
-  return (
-    <p>
-      <Link className="underline" to="/login" search={{ redirectTo: returnPath }}>
-        로그인
-      </Link>{" "}
-      후 참여할 수 있어요.
-    </p>
-  );
-}
-function Topic({
-  value,
-  onChange,
-  all = false,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  all?: boolean;
-}) {
-  return (
-    <label className="space-y-1">
-      <span>주제</span>
-      <select className={supportInput} value={value} onChange={(e) => onChange(e.target.value)}>
-        {all && <option value="all">전체</option>}
-        {Object.entries(intentTopics).map(([key, label]) => (
-          <option key={key} value={key}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 export function IntentPage({
   kind,
   search,
@@ -151,7 +50,7 @@ export function IntentPage({
   const owner = error ? null : (user?.id ?? null);
   const publicList = search.scope === "all" && !search.write && !search.postId;
   return (
-    <Frame title={titleFor(kind)}>
+    <IntentFrame title={intentTitle(kind)}>
       {error && <AuthConnectionRetry message={error} />}
       {loading ? (
         <p role="status">계정 확인 중</p>
@@ -166,7 +65,7 @@ export function IntentPage({
           />
         )
       )}
-    </Frame>
+    </IntentFrame>
   );
 }
 function IntentBody({
@@ -191,7 +90,7 @@ function IntentBody({
   const detailScope = `${owner}:${search.postId}:${search.page}`;
   const [verifiedDetail, setVerifiedDetail] = useState<{
     scope: string;
-    data: Detail & { localReadId: number };
+    data: IntentDetail & { localReadId: number };
   } | null>(null);
   const [revokedRead, setRevokedRead] = useState(0);
   const context = useForumLoad(`intent-context:${kind}:${owner}`, !!owner, () =>
@@ -279,7 +178,7 @@ function IntentBody({
             )}
           </>
         ) : (
-          <SignIn kind={kind} />
+          <IntentSignIn kind={kind} />
         )}
       </>
     );
@@ -396,9 +295,9 @@ function IntentList({
           ? "상담사의 의견이며 결과를 보장하지 않아요."
           : "바라는 일을 적고 서로 응원해요."}
       </p>
-      {!owner && <SignIn kind={kind} />}
+      {!owner && <IntentSignIn kind={kind} />}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Topic
+        <IntentTopic
           all
           value={search.topic}
           onChange={(topic) => change({ topic: topic as IntentSearch["topic"] })}
@@ -438,7 +337,7 @@ function IntentList({
         }}
       >
         <input
-          aria-label={`${titleFor(kind)} 검색`}
+          aria-label={`${intentTitle(kind)} 검색`}
           className={supportInput}
           value={query}
           maxLength={80}
@@ -490,13 +389,10 @@ function IntentList({
                     aria-pressed={p.liked}
                     disabled={list.loading || reaction.pending}
                     onClick={() =>
-                      setReaction(
+                      setIntentReaction(
                         reaction,
                         owner,
-                        p.id,
-                        "post",
-                        p.id,
-                        !p.liked,
+                        { postId: p.id, targetKind: "post", targetId: p.id, liked: !p.liked },
                         announceCommunityChange,
                       )
                     }
@@ -520,764 +416,5 @@ function IntentList({
         <SupportPager {...list.data} onPage={(page) => onChange({ ...search, page })} />
       )}
     </>
-  );
-}
-function IntentEditor({
-  kind,
-  owner,
-  post,
-  saved,
-}: {
-  kind: IntentKind;
-  owner: string;
-  post?: IntentPost;
-  saved: (id: string) => void;
-}) {
-  const [title, setTitle] = useState(post?.title ?? ""),
-    [body, setBody] = useState(post?.body ?? ""),
-    [topic, setTopic] = useState<IntentPost["topic"]>(post?.topic ?? "life"),
-    [visibility, setVisibility] = useState<"public" | "private">(
-      post?.visibility ?? (kind === "wish" ? "private" : "public"),
-    ),
-    [date, setDate] = useState(post?.targetDate ?? ""),
-    [revision, setRevision] = useState(post?.revision ?? 0);
-  const mutation = useSupportMutation(owner);
-  const input = {
-    id: post?.id ?? null,
-    kind,
-    title,
-    body,
-    topic,
-    visibility,
-    targetDate: kind === "prediction" ? date : null,
-    revision,
-  };
-  const dirty = useUnsavedChanges(JSON.stringify(input));
-  const changedElsewhere = !!post && post.revision !== revision;
-  if (post?.contentLocked) return <p>게시한 내용은 바꿀 수 없어요. 새 글로 작성해 주세요.</p>;
-  return (
-    <form
-      className={supportPanel}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (changedElsewhere) return;
-        void mutation.run(
-          "intent-save",
-          input,
-          (requestId) => api.intentSaveFn({ data: { ...input, requestId } }),
-          (result) => {
-            dirty.clear();
-            announceCommunityChange();
-            saved(result.id);
-          },
-        );
-      }}
-    >
-      <SupportFeedback {...mutation} />
-      {changedElsewhere && (
-        <div role="status" className="space-y-2">
-          <p>다른 변경이 있어요. 입력 내용은 유지했어요.</p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              if (!post || !dirty.confirmDiscard()) return;
-              setTitle(post.title);
-              setBody(post.body);
-              setTopic(post.topic);
-              setVisibility(post.visibility);
-              setDate(post.targetDate ?? "");
-              setRevision(post.revision);
-              dirty.clear(
-                JSON.stringify({
-                  id: post.id,
-                  kind,
-                  title: post.title,
-                  body: post.body,
-                  topic: post.topic,
-                  visibility: post.visibility,
-                  targetDate: post.targetDate,
-                  revision: post.revision,
-                }),
-              );
-            }}
-          >
-            최신 내용 불러오기
-          </Button>
-        </div>
-      )}
-      <label className="block space-y-1">
-        <span>제목</span>
-        <input
-          required
-          maxLength={160}
-          className={supportInput}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </label>
-      <Topic value={topic} onChange={(v) => setTopic(v as IntentPost["topic"])} />
-      {kind === "prediction" ? (
-        <label className="block space-y-1">
-          <span>대상 날짜</span>
-          <input
-            type="date"
-            required
-            className={supportInput}
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </label>
-      ) : (
-        <label className="block space-y-1">
-          <span>공개 범위</span>
-          <select
-            className={supportInput}
-            value={visibility}
-            onChange={(e) => setVisibility(e.target.value as "public" | "private")}
-          >
-            <option value="private">나만 보기</option>
-            <option value="public">모두 보기</option>
-          </select>
-        </label>
-      )}
-      <label className="block space-y-1">
-        <span>내용</span>
-        <textarea
-          required
-          maxLength={5000}
-          rows={8}
-          className={supportInput}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-        />
-      </label>
-      <Button
-        type="submit"
-        variant="gold"
-        disabled={mutation.pending || changedElsewhere || !title.trim() || !body.trim()}
-      >
-        초안 저장
-      </Button>
-    </form>
-  );
-}
-type Detail = Awaited<ReturnType<typeof api.intentGetFn>>;
-function IntentDetailView({
-  owner,
-  data,
-  canWrite,
-  reload,
-  edit,
-  back,
-  page,
-  suspended,
-  checkingAccess,
-  onAccessDenied,
-  focusReadAction,
-  focusComments,
-}: {
-  owner: string | null;
-  data: Detail;
-  canWrite: boolean;
-  reload: () => void;
-  edit: () => void;
-  back: () => void;
-  page: (n: number) => void;
-  suspended: boolean;
-  checkingAccess: boolean;
-  onAccessDenied: () => void;
-  focusReadAction: () => void;
-  focusComments: (heading: HTMLHeadingElement | null) => void;
-}) {
-  const p = data.post;
-  const loginReturn = useIntentReturn(p.kind);
-  const mutation = useSupportMutation(owner ?? "guest");
-  const [report, setReport] = useState<{
-    kind: "post" | "comment";
-    id: string;
-  } | null>(null);
-  const [comment, setComment] = useState<{
-    edit?: IntentComment;
-    parent?: string;
-  } | null>(null);
-  const commentControl = useRef<IntentCommentControl | null>(null);
-  const [commentWork, setCommentWork] = useState<IntentCommentWork>("idle");
-  const commentPending = commentWork !== "idle";
-  const [commentMessage, setCommentMessage] = useState<string | null>(null);
-  const currentComment = comment?.edit
-    ? data.comments.find((item) => item.id === comment.edit?.id)
-    : undefined;
-  const replyTarget = comment?.parent
-    ? data.comments.find((item) => item.id === comment.parent)
-    : undefined;
-  const commentAccessLost = Boolean(
-    (currentComment && !currentComment.canEdit) || (replyTarget && replyTarget.parentId),
-  );
-  useEffect(() => {
-    if (comment && (!data.canInteract || commentAccessLost)) {
-      setComment(null);
-      setCommentMessage("이 댓글에는 지금 작성할 수 없어요.");
-    }
-  }, [comment, data.canInteract, commentAccessLost]);
-  const registerComment = useCallback((control: IntentCommentControl | null) => {
-    commentControl.current = control;
-  }, []);
-  const canTransitionComment = () =>
-    !suspended && !mutation.pending && (commentControl.current?.confirmTransition() ?? true);
-  const selectComment = (next: typeof comment) => {
-    if (comment?.edit?.id === next?.edit?.id && comment?.parent === next?.parent) {
-      commentControl.current?.focus();
-      return;
-    }
-    if (!canTransitionComment()) return;
-    setCommentMessage(null);
-    setComment(next);
-  };
-  const [confirmation, setConfirmation] = useState<{
-    title: string;
-    description: string;
-    action: () => void;
-  } | null>(null);
-  const updated = () => {
-    announceCommunityChange();
-    reload();
-  };
-  const publish = (action: "publish" | "unpublish" | "delete") => {
-    if (!canTransitionComment()) return;
-    const prompt =
-      action === "publish"
-        ? p.visibility === "private"
-          ? "나만 볼 수 있도록 저장할까요? 게시한 내용과 공개 범위는 바꿀 수 없어요."
-          : "게시할까요? 게시한 내용과 대상 날짜는 바꿀 수 없어요."
-        : action === "delete"
-          ? "삭제할까요? 목록에서 더 이상 보이지 않아요."
-          : "게시를 중단할까요? 다른 사람에게 보이지 않아요.";
-    setConfirmation({
-      title:
-        action === "delete"
-          ? "글 삭제"
-          : action === "unpublish"
-            ? "게시 중단"
-            : p.visibility === "private"
-              ? "나만 보기로 저장"
-              : "공개하기",
-      description: prompt,
-      action: () =>
-        void mutation.run(
-          "intent-publish",
-          { id: p.id, action, revision: p.revision },
-          (requestId) =>
-            api.intentPublishFn({
-              data: { id: p.id, action, revision: p.revision, requestId },
-            }),
-          () => {
-            updated();
-            if (action === "delete") back();
-          },
-        ),
-    });
-  };
-  const react = (targetKind: "post" | "comment", id: string, liked: boolean) =>
-    setReaction(mutation, owner, p.id, targetKind, id, liked, updated);
-  return (
-    <>
-      <SupportFeedback message={commentMessage} />
-      <div hidden={suspended} inert={suspended || undefined} className="space-y-6">
-        <SupportFeedback {...mutation} />
-        <AlertDialog
-          open={!!confirmation && !suspended}
-          onOpenChange={(open) => {
-            if (!open) setConfirmation(null);
-          }}
-        >
-          <AlertDialogContent>
-            <AlertDialogTitle>{confirmation?.title}</AlertDialogTitle>
-            <AlertDialogDescription>{confirmation?.description}</AlertDialogDescription>
-            <AlertDialogFooter>
-              <AlertDialogCancel>취소</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={() => {
-                  if (!suspended && !commentPending && !mutation.pending) confirmation?.action();
-                }}
-              >
-                {confirmation?.title}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-        <article className={supportPanel}>
-          <p className="text-sm text-muted-foreground">
-            <IntentAuthor
-              counselorId={p.kind === "prediction" ? p.counselorId : null}
-              alias={p.alias}
-            />
-            {" · "}
-            {intentTopics[p.topic]}
-            {" · "}
-            <IntentTime value={p.firstPublishedAt ?? p.createdAt} />
-            {p.targetDate && ` · 대상 ${p.targetDate}`}
-          </p>
-          <h2 className="break-words text-xl font-bold">{p.title}</h2>
-          <p>
-            {p.hidden
-              ? "숨김"
-              : p.publishedAt
-                ? p.visibility === "private"
-                  ? "나만 보기"
-                  : "게시됨"
-                : "초안"}
-          </p>
-          <p className="whitespace-pre-wrap break-words">{p.body}</p>
-          <IntentShare key={p.id} post={p} />
-          {p.firstPublishedAt && (
-            <p className="text-sm text-muted-foreground">
-              최초 게시 {new Date(p.firstPublishedAt).toLocaleString("ko-KR")} · 게시 후 내용 고정
-            </p>
-          )}
-          {p.canEdit && (
-            <div className="flex flex-wrap gap-2">
-              {!p.contentLocked && (
-                <Button
-                  variant="outline"
-                  onClick={edit}
-                  disabled={!canWrite || commentPending || suspended}
-                >
-                  초안 수정
-                </Button>
-              )}
-              <Button
-                variant="gold"
-                disabled={
-                  mutation.pending ||
-                  commentPending ||
-                  suspended ||
-                  (!p.publishedAt && (!canWrite || p.hidden))
-                }
-                onClick={() => publish(p.publishedAt ? "unpublish" : "publish")}
-              >
-                {p.publishedAt
-                  ? "게시 중단"
-                  : p.visibility === "private"
-                    ? "나만 보기로 저장"
-                    : "공개하기"}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={mutation.pending || commentPending || suspended}
-                onClick={() => publish("delete")}
-              >
-                삭제
-              </Button>
-            </div>
-          )}
-          {data.canInteract && (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                aria-pressed={p.liked}
-                disabled={mutation.pending}
-                onClick={() => react("post", p.id, !p.liked)}
-              >
-                {p.kind === "wish" ? "응원" : "공감"} {p.reactionCount}
-                {p.liked ? " 취소" : ""}
-              </Button>
-              {p.visibility === "public" && (
-                <Button variant="ghost" onClick={() => setReport({ kind: "post", id: p.id })}>
-                  글 신고
-                </Button>
-              )}
-            </div>
-          )}
-          {data.versions.length > 0 && (
-            <details>
-              <summary className="cursor-pointer py-2">게시 이력</summary>
-              {data.versions.map((v) => (
-                <section key={v.revision} className="space-y-2 border-t py-3">
-                  <p>
-                    {new Date(v.publishedAt).toLocaleString("ko-KR")}
-                    {v.targetDate && ` · 대상 ${v.targetDate}`}
-                  </p>
-                  <h3 className="font-semibold">{v.title}</h3>
-                  <p className="whitespace-pre-wrap break-words">{v.body}</p>
-                </section>
-              ))}
-            </details>
-          )}
-        </article>
-        {p.kind === "prediction" && p.publishedAt && !p.hidden && (
-          <PredictionOpinions
-            loginReturn={loginReturn}
-            key={`${owner ?? "public"}:${p.id}`}
-            owner={owner}
-            postId={p.id}
-            suspended={suspended}
-          />
-        )}
-        {report && owner && (
-          <IntentReportForm
-            key={report.id}
-            owner={owner}
-            postId={p.id}
-            target={report}
-            done={() => setReport(null)}
-          />
-        )}
-        <section className="space-y-4">
-          <h2
-            ref={suspended ? undefined : focusComments}
-            tabIndex={-1}
-            className="text-xl font-bold"
-          >
-            댓글 {data.total}
-          </h2>
-          {!owner ? (
-            <SignIn kind={p.kind} />
-          ) : data.canInteract && !commentAccessLost ? (
-            <IntentCommentEditor
-              key={`${owner}:${comment?.edit?.id ?? "new"}:${comment?.parent ?? "root"}`}
-              owner={owner}
-              postId={p.id}
-              edit={comment?.edit}
-              parent={comment?.parent}
-              current={currentComment}
-              targetAvailable={
-                comment?.edit
-                  ? !currentComment || currentComment.canEdit
-                  : comment?.parent
-                    ? !replyTarget || !replyTarget.parentId
-                    : true
-              }
-              suspended={suspended}
-              checkingAccess={checkingAccess}
-              peerPending={mutation.pending}
-              register={registerComment}
-              onPendingChange={setCommentWork}
-              onAccessDenied={onAccessDenied}
-              focusReadAction={focusReadAction}
-              loadLatest={async () => {
-                const latest = await api.intentGetFn({ data: { id: p.id, page: data.page } });
-                if (!latest.canInteract) throw new Error(intentCommentNotices.unavailable);
-                return latest.comments.find((item) => item.id === comment?.edit?.id) ?? null;
-              }}
-              saved={() => {
-                setCommentMessage("댓글을 저장했습니다.");
-                setComment(null);
-                updated();
-              }}
-              cancel={() => setComment(null)}
-              leaveForList={back}
-            />
-          ) : (
-            <p>지금은 댓글을 작성할 수 없어요.</p>
-          )}
-          {data.comments.map((c) => (
-            <article key={c.id} className={`${supportPanel} ${c.parentId ? "ml-4" : ""}`}>
-              <p className="text-sm text-muted-foreground">
-                {c.alias}
-                {c.parentId ? " · 답글" : ""}
-              </p>
-              <p className="whitespace-pre-wrap break-words">{c.body}</p>
-              <div className="flex flex-wrap gap-2">
-                {data.canInteract && (
-                  <>
-                    <Button
-                      variant="outline"
-                      aria-pressed={c.liked}
-                      disabled={mutation.pending}
-                      onClick={() => react("comment", c.id, !c.liked)}
-                    >
-                      공감 {c.reactionCount}
-                      {c.liked ? " 취소" : ""}
-                    </Button>
-                    {!c.parentId && (
-                      <Button
-                        variant="outline"
-                        disabled={commentPending || mutation.pending || suspended}
-                        onClick={() => selectComment({ parent: c.id })}
-                      >
-                        답글
-                      </Button>
-                    )}
-                    {p.visibility === "public" && (
-                      <Button
-                        variant="ghost"
-                        onClick={() => setReport({ kind: "comment", id: c.id })}
-                      >
-                        댓글 신고
-                      </Button>
-                    )}
-                  </>
-                )}
-                {c.canEdit && (
-                  <>
-                    <Button
-                      variant="outline"
-                      disabled={
-                        !data.canInteract || commentPending || mutation.pending || suspended
-                      }
-                      onClick={() => selectComment({ edit: { ...c } })}
-                    >
-                      수정
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={mutation.pending || commentPending || suspended}
-                      onClick={() => {
-                        if (!canTransitionComment()) return;
-                        setConfirmation({
-                          title: "댓글 삭제",
-                          description: "댓글을 삭제할까요? 답글도 목록에서 보이지 않아요.",
-                          action: () =>
-                            void mutation.run(
-                              "intent-comment-delete",
-                              c,
-                              (requestId) =>
-                                api.intentCommentFn({
-                                  data: {
-                                    postId: p.id,
-                                    id: c.id,
-                                    parentId: c.parentId,
-                                    body: "",
-                                    delete: true,
-                                    revision: c.revision,
-                                    requestId,
-                                  },
-                                }),
-                              () => {
-                                if (comment?.edit?.id === c.id || comment?.parent === c.id)
-                                  setComment(null);
-                                updated();
-                              },
-                            ),
-                        });
-                      }}
-                    >
-                      삭제
-                    </Button>
-                  </>
-                )}
-              </div>
-            </article>
-          ))}
-          <SupportPager
-            page={data.page}
-            size={data.size}
-            total={data.total}
-            onPage={(next) => {
-              // Router navigation already asks the active editor once. Do not add
-              // a second discard prompt before that same navigation.
-              if (commentWork !== "sending" && !suspended) page(next);
-            }}
-          />
-        </section>
-      </div>
-    </>
-  );
-}
-function IntentReportForm({
-  owner,
-  postId,
-  target,
-  done,
-}: {
-  owner: string;
-  postId: string;
-  target: { kind: "post" | "comment"; id: string };
-  done: () => void;
-}) {
-  const [reason, setReason] = useState<"privacy" | "abuse" | "spam" | "other">("privacy"),
-    [detail, setDetail] = useState("");
-  const mutation = useSupportMutation(owner);
-  const dirty = useUnsavedChanges(detail);
-  return (
-    <form
-      className={supportPanel}
-      onSubmit={(e) => {
-        e.preventDefault();
-        const input = {
-          postId,
-          targetKind: target.kind,
-          targetId: target.id,
-          reason,
-          detail,
-        };
-        void mutation.run(
-          "intent-report",
-          input,
-          (requestId) => api.intentReportFn({ data: { ...input, requestId } }),
-          () => {
-            dirty.clear();
-            done();
-          },
-        );
-      }}
-    >
-      <h2 className="font-semibold">신고하기</h2>
-      <SupportFeedback {...mutation} />
-      <label className="block">
-        <span>신고 이유</span>
-        <select
-          className={supportInput}
-          value={reason}
-          onChange={(e) => setReason(e.target.value as typeof reason)}
-        >
-          <option value="privacy">개인정보</option>
-          <option value="abuse">욕설·괴롭힘</option>
-          <option value="spam">광고</option>
-          <option value="other">기타</option>
-        </select>
-      </label>
-      <label className="block">
-        <span>신고 내용</span>
-        <textarea
-          required
-          minLength={5}
-          maxLength={500}
-          className={supportInput}
-          value={detail}
-          onChange={(e) => setDetail(e.target.value)}
-        />
-      </label>
-      <div className="flex gap-2">
-        <Button disabled={mutation.pending || detail.trim().length < 5}>신고 접수</Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            if (dirty.confirmDiscard()) done();
-          }}
-        >
-          취소
-        </Button>
-      </div>
-    </form>
-  );
-}
-export function IntentModerationPage() {
-  const { user, loading } = useAuth();
-  const access = useAdminAccess();
-  return (
-    <Frame title="전망·소원 관리">
-      <Link className="underline" to="/admin">
-        관리자 홈
-      </Link>
-      {loading || access.loading ? (
-        <p role="status">권한 확인 중</p>
-      ) : user && access.isAdmin ? (
-        <>
-          <Moderation key={user.id} owner={user.id} />
-          <PredictionOpinionModeration key={`opinions:${user.id}`} owner={user.id} />
-        </>
-      ) : (
-        <p>관리자만 이용할 수 있어요.</p>
-      )}
-    </Frame>
-  );
-}
-function Moderation({ owner }: { owner: string }) {
-  const [page, setPage] = useState(1);
-  const state = useForumLoad(`intent-reports:${owner}:${page}`, true, () =>
-    api.intentReportsFn({ data: { page } }),
-  );
-  return (
-    <>
-      <SupportLoadState {...state} />
-      {state.data?.items.length === 0 && <p>접수된 신고가 없어요.</p>}
-      {state.data?.items.map((r) => (
-        <ModerationRow
-          key={`${r.id}:${r.revision}:${r.targetRevision}`}
-          owner={owner}
-          report={r}
-          reload={state.reload}
-        />
-      ))}
-      {state.data && <SupportPager {...state.data} onPage={setPage} />}
-    </>
-  );
-}
-function ModerationRow({
-  owner,
-  report: r,
-  reload,
-}: {
-  owner: string;
-  report: IntentReport;
-  reload: () => void;
-}) {
-  const [reason, setReason] = useState("");
-  const [confirming, setConfirming] = useState(false);
-  const mutation = useSupportMutation(owner);
-  const dirty = useUnsavedChanges(reason);
-  return (
-    <form
-      className={supportPanel}
-      onSubmit={(e) => {
-        e.preventDefault();
-        setConfirming(true);
-      }}
-    >
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogTitle>{r.hidden ? "숨김 해제" : "내용 숨기기"}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {r.hidden
-              ? "작성자의 게시 상태와 공개 범위에 따라 다시 표시돼요."
-              : "목록과 참여 화면에서 숨겨져요. 게시 이력과 신고는 보관돼요."}
-          </AlertDialogDescription>
-          <AlertDialogFooter>
-            <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const input = {
-                  id: r.id,
-                  hidden: !r.hidden,
-                  reason,
-                  revision: r.revision,
-                  targetRevision: r.targetRevision,
-                };
-                void mutation.run(
-                  "intent-moderate",
-                  input,
-                  (requestId) => api.intentModerateFn({ data: { ...input, requestId } }),
-                  () => {
-                    dirty.clear();
-                    announceCommunityChange();
-                    reload();
-                  },
-                );
-              }}
-            >
-              {r.hidden ? "숨김 해제" : "숨기기"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-      <h2 className="font-semibold">
-        {titleFor(r.kind)} · {r.targetKind === "post" ? "글" : "댓글"} 신고
-      </h2>
-      <p>
-        {reportReasons[r.reason] ?? "기타"} · {r.status === "open" ? "검토 대기" : "검토됨"} ·{" "}
-        {r.hidden ? "숨김" : "표시 중"}
-      </p>
-      <blockquote className="whitespace-pre-wrap break-words">{r.reportedText}</blockquote>
-      <p className="whitespace-pre-wrap break-words">{r.detail}</p>
-      {r.resolution && <p>이전 처리: {r.resolution}</p>}
-      <SupportFeedback {...mutation} />
-      <label className="block space-y-1">
-        <span>처리 사유</span>
-        <textarea
-          required
-          minLength={5}
-          maxLength={500}
-          className={supportInput}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-        />
-      </label>
-      <Button disabled={mutation.pending || reason.trim().length < 5}>
-        {r.hidden ? "숨김 해제" : "숨기기"}
-      </Button>
-    </form>
   );
 }

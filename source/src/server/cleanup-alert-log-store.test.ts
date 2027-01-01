@@ -5,7 +5,7 @@ import {
 } from "./cleanup-alert-log-store";
 import { notifyConfigWarning, resetConfigNotifyState } from "./cleanup-alert-log-notify";
 import type { CleanupAlertLogConfigWarning } from "./cleanup-alert-log";
-import { filterAlerts, type ConfigFallbackAlertRow } from "@/routes/admin.config-fallback-alerts";
+import { filterAlerts, type ConfigFallbackAlertRow } from "@/lib/config-fallback-alerts";
 
 const fakeDb = vi.hoisted(() => ({ shouldThrow: false }));
 vi.mock("@/integrations/supabase/client.server", () => ({

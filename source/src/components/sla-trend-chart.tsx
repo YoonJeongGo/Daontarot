@@ -11,11 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { cn } from "@/lib/utils";
-import type {
-  SlaTrendPoint,
-  TrendGranularity,
-  TrendPreset,
-} from "@/routes/admin.config-fallback-alerts";
+import type { SlaTrendPoint, TrendGranularity, TrendPreset } from "@/lib/config-fallback-sla";
 
 const HANDLER_COLORS = [
   "hsl(var(--primary))",

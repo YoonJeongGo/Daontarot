@@ -75,13 +75,10 @@ vi.mock("@/lib/questions.functions", () => ({
   inspectQuestionFn: vi.fn(),
   moderateQuestionFn: vi.fn(),
 }));
-import {
-  QuestionWritePage,
-  QuestionDetailPage,
-  QuestionsListPage,
-  QuestionAdminPage,
-  ChoiceResults,
-} from "./questions-view";
+import { QuestionsListPage } from "./questions-view";
+import { QuestionWritePage } from "./question-editor";
+import { QuestionDetailPage, ChoiceResults } from "./question-detail";
+import { QuestionAdminPage } from "./question-reports";
 const question: Question = {
   id: "question-a",
   title: "합성 고민 제목",

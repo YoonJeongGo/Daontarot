@@ -1,11 +1,11 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { PeriodComparisonCard } from "@/components/period-comparison";
+import { comparePeriods } from "@/lib/config-fallback-sla";
 import {
-  comparePeriods,
   type AlertStatusHistoryRow,
   type ConfigFallbackAlertRow,
-} from "@/routes/admin.config-fallback-alerts";
+} from "@/lib/config-fallback-alerts";
 import { getDevPeriodComparisonData } from "@/lib/dev-period-comparison.functions";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";

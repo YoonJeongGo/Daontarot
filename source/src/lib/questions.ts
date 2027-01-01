@@ -155,3 +155,14 @@ export function questionError(code: string) {
 export function questionPercent(count: number, total: number) {
   return total > 0 ? Math.round((count * 100) / total) : 0;
 }
+
+export const questionStatusLabel = (q: Question) =>
+  q.hidden
+    ? "숨김"
+    : q.status === "draft"
+      ? "임시저장"
+      : q.status === "closed"
+        ? "마감"
+        : q.answerCount
+          ? `답변 ${q.answerCount}`
+          : "답변 기다리는 중";

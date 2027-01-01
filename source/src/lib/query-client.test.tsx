@@ -1,7 +1,8 @@
 import { render } from "@testing-library/react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { AccountQueryProvider, createAppQueryClient } from "./query-client";
+import { AccountQueryProvider } from "./query-client";
+import { createAppQueryClient } from "./query-cache";
 
 describe("request and account query cache isolation", () => {
   it("does not share cached data between server request clients", () => {

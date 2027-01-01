@@ -32,7 +32,9 @@ vi.mock("@/lib/question-recruitment.functions", () => ({
   qwrGetFn: m.get,
   qwrSignedGetFn: m.get,
 }));
-import { CreateRequest, PublicRequest, QuestionRequestHub } from "./question-recruitment-view";
+import { QuestionRequestHub } from "./question-recruitment-view";
+import { CreateRequest } from "./question-request-create";
+import { PublicRequest } from "./question-request-detail";
 import { readQwrSearch } from "@/lib/question-recruitment";
 const A = "12345678-1234-4000-8000-123456789abc",
   T = "12345678-1234-4000-8000-123456789abd",

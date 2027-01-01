@@ -1,17 +1,10 @@
+import { subscribeCommunityChanges } from "./community-changes";
+export { announceCommunityChange, refreshCommunity } from "./community-changes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeReadError } from "./request-feedback";
 
 const defaultReadError = (error: unknown) =>
   safeReadError(error, "정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.");
-
-export function announceCommunityChange() {
-  window.dispatchEvent(new Event("daon:community-changed"));
-  if (typeof window.BroadcastChannel === "function") {
-    const channel = new BroadcastChannel("daon-community");
-    channel.postMessage("changed");
-    channel.close();
-  }
-}
 
 /** Account/key changes mask old state immediately and discard late responses. */
 export function useCommunityLoad<T>(
@@ -64,18 +57,11 @@ export function useCommunityLoad<T>(
   }, [key, enabled, revision, preserveDataOnRefresh]);
   useEffect(() => {
     if (!enabled || !listen) return;
-    window.addEventListener("daon:community-changed", reload);
+    const unsubscribe = subscribeCommunityChanges(reload);
     window.addEventListener("focus", reload);
-    const channel =
-      typeof window.BroadcastChannel === "function" ? new BroadcastChannel("daon-community") : null;
-    if (channel)
-      channel.onmessage = (event) => {
-        if (event.data === "changed") reload();
-      };
     return () => {
-      window.removeEventListener("daon:community-changed", reload);
+      unsubscribe();
       window.removeEventListener("focus", reload);
-      channel?.close();
     };
   }, [enabled, listen, reload]);
   // Keep the identity check internal. React treats "key" specially when consumers spread props.
