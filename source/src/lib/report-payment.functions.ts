@@ -1,3 +1,5 @@
+import { depositReportInput, type ReportPaymentResult } from "./deposit-review";
+export type { ReportPaymentResult } from "./deposit-review";
 import { bookingClient, dataRow } from "./booking-contracts";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -8,22 +10,10 @@ function parseInput(raw: unknown): Input {
   const obj = (raw ?? {}) as Partial<Input>;
   const bookingId = typeof obj.bookingId === "string" ? obj.bookingId : "";
   if (!UUID_RE.test(bookingId)) throw new Error("유효하지 않은 예약 정보예요");
-  const depositorName = typeof obj.depositorName === "string" ? obj.depositorName.trim() : "";
-  if (depositorName.length < 1 || depositorName.length > 30)
-    throw new Error("입금자명을 1~30자로 입력해주세요");
-  const memo = typeof obj.memo === "string" ? obj.memo.trim() : "";
-  if (memo.length > 500) throw new Error("메모는 500자 이내로 입력해주세요");
-  return { bookingId, depositorName, memo: memo || null };
+  const report = depositReportInput(obj.depositorName, obj.memo);
+  if ("error" in report) throw new Error(report.error);
+  return { bookingId, ...report };
 }
-export type ReportPaymentResult = {
-  ok: true;
-  bookingId: string;
-  status: string;
-  paidAt: string | null;
-  reportedAt: string | null;
-  depositorName: string;
-  alreadyReported: boolean;
-};
 export async function runReportPayment(
   ctx: { supabase: unknown; userId: string },
   raw: Input,

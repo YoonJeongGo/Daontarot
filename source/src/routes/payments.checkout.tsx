@@ -2,9 +2,8 @@ import {
   acceptReport,
   reportDeadline,
   canReportDeposit,
-  depositReview,
+  canSubmitReport,
   refundLabel,
-  paidBooking,
 } from "@/lib/deposit-review";
 import { DepositReviewNotice, VerificationDeadline } from "@/components/deposit-review-notice";
 import { useDepositRefresh } from "@/hooks/use-deposit-refresh";
@@ -22,7 +21,15 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast-dedupe";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  readLivePayment,
+  readTransferSettings,
+  readDepositorName,
+  subscribeToBooking,
+  type PaymentSettings,
+  type BookingSummary,
+} from "@/lib/checkout-data";
+import { useCheckoutStatus } from "@/hooks/use-checkout-status";
 import { reportPaymentFn } from "@/lib/report-payment.functions";
 
 /** 계좌이체 안내 + 입금 보고 화면. */
@@ -49,35 +56,6 @@ export const Route = createFileRoute("/payments/checkout")({
     ],
   }),
 });
-
-type PaymentSettings = {
-  bank_name: string;
-  account_number: string;
-  account_holder: string;
-  instructions: string | null;
-  toss_link: string | null;
-};
-
-type BookingSummary = {
-  is_instant?: boolean;
-  payment_due_at?: string | null;
-  id: string;
-  price: number;
-  booking_date: string;
-  booking_time: string;
-  party_size: number;
-  duration_min: number;
-  payment_status: string;
-  refund_amount?: number | null;
-  payment_route?: string;
-  confirmation_basis?: string;
-  deposit_reported_at?: string | null;
-  deposit_flagged_at?: string | null;
-  status: string;
-  depositor_name: string | null;
-  deposit_note?: string | null;
-  paid_at: string | null;
-};
 
 const STEPS = ["입금 보고", "운영자 확인", "예약 확정"] as const;
 
@@ -112,23 +90,11 @@ function PaymentCheckoutContent() {
 
   const loadBooking = async () => {
     const request = ++latestRead.current;
-    const { data: b, error: bErr } = await supabase
-      .from("bookings")
-      .select(
-        "id, is_instant, payment_due_at, price, booking_date, booking_time, party_size, duration_min, payment_status, status, depositor_name, deposit_note, paid_at, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, refund_amount",
-      )
-      .eq("id", bookingId)
-      .eq("user_id", user?.id ?? "")
-      .filter("payment_environment", "eq", "live")
-      .maybeSingle();
-    if (bErr) throw new Error(`예약 조회 실패: ${bErr.message}`);
-    if (!b) throw new Error("예약을 찾을 수 없어요"); // RLS로 본인 예약만 조회됨
+    const b = await readLivePayment(bookingId, user?.id ?? "");
     if (active.current && latestRead.current === request) {
-      setBooking((prev) =>
-        prev && !canReportDeposit(prev) && canReportDeposit(b) ? prev : (b as BookingSummary),
-      );
+      setBooking((prev) => (prev && !canReportDeposit(prev) && canReportDeposit(b) ? prev : b));
     }
-    return b as BookingSummary;
+    return b;
   };
 
   useEffect(() => {
@@ -138,16 +104,12 @@ function PaymentCheckoutContent() {
       try {
         const [b, { data: s, error: sErr }, { data: p }] = await Promise.all([
           loadBooking(),
-          supabase
-            .from("payment_settings")
-            .select("bank_name, account_number, account_holder, instructions, toss_link")
-            .eq("is_active", true)
-            .maybeSingle(),
-          supabase.from("profiles").select("display_name").eq("user_id", user.id).maybeSingle(),
+          readTransferSettings(),
+          readDepositorName(user.id),
         ]);
         if (!active.current) return;
         if (sErr) throw new Error(`계좌 정보 조회 실패: ${sErr.message}`);
-        setSettings((s as PaymentSettings | null) ?? null);
+        setSettings(s ?? null);
         setMemo(b.deposit_note ?? "");
         setDepositorName(b.depositor_name ?? p?.display_name ?? "");
       } catch (e) {
@@ -161,28 +123,16 @@ function PaymentCheckoutContent() {
   // 관리자가 다른 화면에서 입금을 확인/취소하면 즉시 반영
   useEffect(() => {
     if (!user || !bookingId) return;
-    const ch = supabase
-      .channel(`deposit-report-${bookingId}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "bookings", filter: `id=eq.${bookingId}` },
-        () => void loadBooking().catch(() => {}),
-      )
-      .subscribe();
-    return () => {
-      void supabase.removeChannel(ch);
-    };
+    return subscribeToBooking(
+      "deposit-report",
+      bookingId,
+      () => void loadBooking().catch(() => {}),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, bookingId]);
 
   const submit = async () => {
-    if (
-      !booking ||
-      !canReportDeposit(booking) ||
-      !(reportDeadline(booking) > Date.now()) ||
-      requestInFlight.current
-    )
-      return;
+    if (!booking || !canSubmitReport(booking) || requestInFlight.current) return;
     requestInFlight.current = true;
     setSubmitting(true);
     setReportError(null);
@@ -222,20 +172,8 @@ function PaymentCheckoutContent() {
     }
   };
 
-  const [now, setNow] = useState(Date.now);
-  const awaiting = !!booking && canReportDeposit(booking);
-  const review = booking && depositReview(booking);
-  const verifyBy =
-    review && booking?.is_instant
-      ? booking.booking_date + "T" + booking.booking_time + "+09:00"
-      : null;
-  useEffect(() => {
-    if (!awaiting && !(booking?.is_instant && review)) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [booking?.is_instant, awaiting, review]);
-  const overdue = booking && awaiting && !(reportDeadline(booking) > now);
-  const isPaid = !!booking && paidBooking(booking);
+  const { now, awaiting, review, verifyBy, overdue, paymentStage } = useCheckoutStatus(booking);
+  const isPaid = paymentStage === "confirmed";
   const isCancelled = booking?.status === "cancelled";
   const isRefunded = booking?.payment_status === "refunded";
   const step = isPaid ? 2 : review ? 1 : 0;

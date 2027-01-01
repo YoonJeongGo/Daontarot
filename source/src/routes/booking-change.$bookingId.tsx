@@ -14,7 +14,6 @@ import {
   AlertCircle,
   History,
   CreditCard,
-  X,
   RefreshCw,
 } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
@@ -32,11 +31,10 @@ import {
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
-import { runCancelBooking } from "@/lib/cancel-booking-core";
 import { toast } from "@/lib/toast-dedupe";
 import {
+  normalizeTime as normTime,
   applyDateAvailability,
   kstParts,
   kstCalendarDay,
@@ -46,6 +44,15 @@ import { useDateScheduleRules } from "@/lib/use-date-schedule-rules";
 import { format } from "date-fns";
 import { formatBookingDate, parseYmd } from "@/lib/format-booking-date";
 import { supportDocumentReturn } from "@/lib/support-document-navigation";
+import {
+  cancelAccountBooking,
+  loadBookingForChange,
+  type BookingForChange as Booking,
+} from "@/lib/account-bookings";
+import { alreadyRequested, rescheduleErrorMessage, slotProblem } from "@/lib/customer-reschedule";
+import { saveReschedule, withdrawReschedule, checkReschedulePrice } from "@/lib/reschedule-data";
+import { useRescheduleSlots } from "@/hooks/use-reschedule-slots";
+import { OfflineBanner, RescheduleConnectionNotice } from "@/components/reschedule-connection";
 
 // Keep the booking, selected slot and confirmation dialog in their existing tab.
 // FAQ navigation reuses the public document route without exposing booking IDs.
@@ -61,17 +68,6 @@ const BOOKING_FAQ_HREF = supportDocumentReturn("/help", {
  * 0으로 두면 즉시 초기화된다.
  */
 const MANUAL_RESET_DELAY_MS = 350;
-
-/**
- * 슬롯 조회 실패 시 오류 종류별 재시도 간격(ms).
- * 배열 길이는 재시도 횟수와 연동되며, 빈 배열이면 재시도하지 않는다.
- */
-const SLOTS_RETRY_DELAYS_MS = {
-  network: [400, 800, 1600],
-  server: [1000, 2500],
-  parse: [500],
-  client: [] as number[],
-} as const;
 
 /**
  * 예약 취소 후 백그라운드에서 예약 정보를 재조회하는 지연 시간(ms).
@@ -95,43 +91,6 @@ export const Route = createFileRoute("/booking-change/$bookingId")({
   }),
   component: BookingChangePage,
 });
-
-type Booking = {
-  is_instant?: boolean;
-  id: string;
-  user_id: string;
-  tarotist_id: string;
-  booking_date: string;
-  booking_time: string;
-  status: "pending_payment" | "confirmed" | "completed" | "cancelled";
-  payment_route?: string;
-  confirmation_basis?: string;
-  deposit_reported_at?: string | null;
-  deposit_flagged_at?: string | null;
-  paid_at: string | null;
-  payment_method?: string | null;
-  depositor_name?: string | null;
-  price?: number | null;
-  party_size?: number | null;
-  duration_min?: number | null;
-  pending_reschedule_date: string | null;
-  pending_reschedule_time: string | null;
-  reschedule_status: "pending" | "approved" | "rejected" | null;
-  tarotists: { name: string; title: string } | null;
-};
-
-type Availability = {
-  day_of_week: number;
-  start_time: string;
-  end_time: string;
-  slot_duration_min: number;
-};
-
-const normTime = (t: string) => {
-  if (!t) return "";
-  const hhmm = t.slice(0, 5);
-  return hhmm.indexOf(":") === 1 ? `0${hhmm}` : hhmm;
-};
 
 // 결제 상태 라벨 (토스트 메시지 일관성용)
 const paymentStatusLabel = (b: Booking): string => {
@@ -232,142 +191,11 @@ function BookingChangeContent() {
 
   const [booking, setBooking] = useState<Booking | null>(null);
   const [loading, setLoading] = useState(true);
-  const [availability, setAvailability] = useState<Availability[]>([]);
-  const [bookedTimes, setBookedTimes] = useState<string[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
-  // 서버가 계산한 가용 시간 슬롯(과거/예약됨/가용 여부 포함). UI 검증의 단일 진실 소스로 사용.
-  type ServerSlot = { time: string; available: boolean; past: boolean; booked: boolean };
-  const [serverSlots, setServerSlots] = useState<ServerSlot[] | null>(null);
-  // 서버 가용시간 API 호출 실패 → RPC 폴백 사용 여부. 사용자에게 안내 표시용.
-  const [slotsFallback, setSlotsFallback] = useState(false);
-  // 가용시간 API 실패 사유. 네트워크/서버 오류 유형에 따라 다른 안내 표시.
-  type SlotsError = {
-    kind: "network" | "server" | "client" | "parse";
-    status?: number;
-    message: string;
-  };
-  const [slotsError, setSlotsError] = useState<SlotsError | null>(null);
-  // 자동 재시도 진행 상태(현재 시도/총 시도). UI 안내용.
-  const [retryInfo, setRetryInfo] = useState<{
-    attempt: number;
-    max: number;
-    nextRetryAt: number | null;
-  } | null>(null);
-  // 다음 재시도까지 남은 초(현재 시각 기준). nextRetryAt이 있을 때만 갱신된다.
-  const [retryCountdown, setRetryCountdown] = useState<number>(0);
-  // 브라우저 온라인 상태. 오프라인이면 자동 재시도를 즉시 중단하고,
-  // 다시 온라인이 되면 자동으로 슬롯 조회를 재개한다.
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator === "undefined" ? true : navigator.onLine,
-  );
-  // 사용자가 오프라인 고정 배너를 수동으로 닫았는지 여부.
-  // 다시 온라인이 되었다가 또 오프라인이 되면 자동으로 다시 노출된다.
-  const [offlineBannerDismissed, setOfflineBannerDismissed] = useState(false);
-
-  // 오프라인 배너 닫기 버튼 ref + 배너 노출 직전의 포커스 백업.
-  // 배너가 열리면 닫기 버튼으로 포커스를 옮기고, 닫히면 원래 포커스로 복원한다.
-  const offlineCloseButtonRef = useRef<HTMLButtonElement | null>(null);
-  const offlinePreviousFocusRef = useRef<HTMLElement | null>(null);
-
-  // 오프라인 고정 배너가 열려 있을 때 ESC 키로 닫을 수 있게 한다.
-  useEffect(() => {
-    if (isOnline || offlineBannerDismissed) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOfflineBannerDismissed(true);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOnline, offlineBannerDismissed]);
-
-  // 배너가 보이는 동안에만 포커스를 닫기 버튼으로 옮기고,
-  // 배너가 사라질 때 원래 포커스 위치로 복원한다.
-  const offlineBannerVisible = !isOnline && !offlineBannerDismissed;
-  // 부드러운 enter/exit 애니메이션을 위해 실제 DOM 마운트 여부와
-  // 표시 상태를 분리한다. 표시가 false로 바뀌어도 exit 애니메이션이
-  // 끝날 때까지 mounted=true로 두고, 그 후에 unmount 한다.
-  const ANIM_MS = 250;
-  const [offlineBannerMounted, setOfflineBannerMounted] = useState(offlineBannerVisible);
-  const [offlineBannerShown, setOfflineBannerShown] = useState(offlineBannerVisible);
-  useEffect(() => {
-    if (offlineBannerVisible) {
-      setOfflineBannerMounted(true);
-      // 다음 프레임에 shown=true 로 전환해 enter 트랜지션을 트리거.
-      const raf = window.requestAnimationFrame(() => setOfflineBannerShown(true));
-      return () => window.cancelAnimationFrame(raf);
-    }
-    // 숨김으로 전환: 먼저 shown=false → 트랜지션 종료 후 unmount.
-    setOfflineBannerShown(false);
-    const id = window.setTimeout(() => setOfflineBannerMounted(false), ANIM_MS);
-    return () => window.clearTimeout(id);
-  }, [offlineBannerVisible]);
-
-  // 빠른 토글에도 일관되게 동작하도록 타이머를 ref로 관리하고,
-  // previousFocus는 "닫혀 있다가 열릴 때"에만 저장한다.
-  // 진행 중이던 enter/exit 포커스 작업은 항상 취소한 뒤 새로 시작한다.
-  const focusEnterTimerRef = useRef<number | null>(null);
-  const focusRestoreTimerRef = useRef<number | null>(null);
-  // 비동기 콜백에서 최신 visible 상태를 참조하기 위한 ref. (effect보다 먼저 선언)
-  const offlineBannerVisibleRef = useRef(offlineBannerVisible);
-  useEffect(() => {
-    offlineBannerVisibleRef.current = offlineBannerVisible;
-  }, [offlineBannerVisible]);
-  useEffect(() => {
-    const clearTimers = () => {
-      if (focusEnterTimerRef.current !== null) {
-        window.clearTimeout(focusEnterTimerRef.current);
-        focusEnterTimerRef.current = null;
-      }
-      if (focusRestoreTimerRef.current !== null) {
-        window.clearTimeout(focusRestoreTimerRef.current);
-        focusRestoreTimerRef.current = null;
-      }
-    };
-
-    if (offlineBannerVisible) {
-      // 진행 중이던 복원 작업이 있다면 취소(아직 복원 안 됨 = previousFocus 유지).
-      clearTimers();
-      // previousFocus는 "이전에 저장된 값이 없을 때"에만 새로 저장.
-      // (배너가 빠르게 hide→show 토글되어 복원이 아직 안 끝났다면 원래 값을 보존)
-      if (offlinePreviousFocusRef.current === null && typeof document !== "undefined") {
-        const active = document.activeElement;
-        // 배너 자체(닫기 버튼)에 포커스가 있던 상태를 백업하지 않도록 보호.
-        if (
-          active instanceof HTMLElement &&
-          active !== offlineCloseButtonRef.current &&
-          active !== document.body
-        ) {
-          offlinePreviousFocusRef.current = active;
-        }
-      }
-      focusEnterTimerRef.current = window.setTimeout(() => {
-        focusEnterTimerRef.current = null;
-        offlineCloseButtonRef.current?.focus();
-      }, ANIM_MS);
-      return clearTimers;
-    }
-
-    // 숨김 전환: enter 작업은 즉시 취소.
-    clearTimers();
-    const prev = offlinePreviousFocusRef.current;
-    if (prev && typeof prev.focus === "function") {
-      focusRestoreTimerRef.current = window.setTimeout(() => {
-        focusRestoreTimerRef.current = null;
-        // 복원 시점에 다시 배너가 열렸다면(visible=true 재진입), 복원하지 않는다.
-        if (offlineBannerVisibleRef.current) return;
-        if (document.contains(prev)) prev.focus();
-        offlinePreviousFocusRef.current = null;
-      }, ANIM_MS);
-    } else {
-      offlinePreviousFocusRef.current = null;
-    }
-    return clearTimers;
-  }, [offlineBannerVisible]);
-
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
+  const slots = useRescheduleSlots(booking, selectedDate);
+  const { availability, bookedTimes, loadingSlots } = slots;
   // 사용자가 시간 슬롯을 직접 클릭해 선택했는지 여부.
   // true이면 날짜 변경 후에도 같은 시간을 우선 유지하려고 시도한다.
   const [timeManuallySelected, setTimeManuallySelected] = useState(false);
@@ -404,13 +232,7 @@ function BookingChangeContent() {
     async (opts?: { silent?: boolean }) => {
       if (!user || !active.current) return null;
       if (opts?.silent) setRefreshing(true);
-      const { data, error } = await supabase
-        .from("bookings")
-        .select(
-          "id, is_instant, user_id, tarotist_id, booking_date, booking_time, status, paid_at, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, payment_method, depositor_name, price, party_size, duration_min, pending_reschedule_date, pending_reschedule_time, reschedule_status, tarotists ( name, title )",
-        )
-        .eq("id", bookingId)
-        .maybeSingle();
+      const { data, error } = await loadBookingForChange(bookingId);
       if (!active.current) return null;
       if (error || !data) {
         if (!opts?.silent) {
@@ -428,7 +250,7 @@ function BookingChangeContent() {
         if (opts?.silent) setRefreshing(false);
         return null;
       }
-      const next = data as Booking;
+      const next = data;
       // 자동 재조회로 결제 상태가 바뀐 경우 토스트로 안내한다.
       if (opts?.silent) {
         setBooking((prev) => {
@@ -479,248 +301,6 @@ function BookingChangeContent() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [user, booking?.reschedule_status, reloadBooking]);
-
-  // 가용시간 로드
-  useEffect(() => {
-    if (!booking) return;
-    const fetchAvailability = async () => {
-      const { data, error } = await supabase
-        .from("tarotist_availability")
-        .select("day_of_week, start_time, end_time, slot_duration_min")
-        .eq("tarotist_id", booking.tarotist_id)
-        .eq("is_active", true);
-      if (!active.current) return;
-      if (error) {
-        toast.error("가용시간을 불러오지 못했어요");
-      } else {
-        setAvailability((data ?? []) as Availability[]);
-      }
-    };
-    fetchAvailability();
-  }, [booking]);
-
-  // 가용 시간 API를 한 번 시도. 성공 시 slots 반환, 실패 시 분류된 에러 반환.
-  const attemptFetchSlots = async (
-    tarotistId: string,
-    date: string,
-  ): Promise<{ ok: true; slots: ServerSlot[] } | { ok: false; error: SlotsError }> => {
-    try {
-      const res = await fetch(
-        `/api/public/available-slots?tarotist_id=${encodeURIComponent(
-          tarotistId,
-        )}&date=${encodeURIComponent(date)}&duration=${booking?.duration_min ?? 30}`,
-      );
-      if (res.ok) {
-        const json = (await res.json()) as { slots?: ServerSlot[] };
-        return { ok: true, slots: json.slots ?? [] };
-      }
-      let detail = "";
-      try {
-        const j = (await res.clone().json()) as { error?: string };
-        detail = j?.error ?? "";
-      } catch {
-        try {
-          detail = (await res.text()).slice(0, 140);
-        } catch {
-          /* ignore */
-        }
-      }
-      return {
-        ok: false,
-        error: {
-          kind: res.status >= 500 ? "server" : "client",
-          status: res.status,
-          message: detail || `요청이 실패했습니다 (HTTP ${res.status}).`,
-        },
-      };
-    } catch (e) {
-      return {
-        ok: false,
-        error: {
-          kind: "network",
-          message:
-            e instanceof Error && e.message ? e.message : "네트워크 연결을 확인할 수 없습니다.",
-        },
-      };
-    }
-  };
-
-  // 오류 종류별 재시도 정책: 네트워크는 자주, 서버는 천천히, 클라이언트는 재시도 없음.
-  const retryPolicyFor = (kind: SlotsError["kind"]): { max: number; delays: number[] } => {
-    const delays = [...(SLOTS_RETRY_DELAYS_MS[kind] ?? SLOTS_RETRY_DELAYS_MS.client)];
-    return { max: delays.length + 1, delays };
-  };
-
-  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-  // 오프라인 전환 시 즉시 깨어날 수 있는 대기 함수.
-  // 지정 시간이 지나거나 navigator.onLine이 false가 되면 먼저 resolve된다.
-  const sleepOrUntilOffline = (ms: number) =>
-    new Promise<"timeout" | "offline">((resolve) => {
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        resolve("offline");
-        return;
-      }
-      const timer = window.setTimeout(() => {
-        window.removeEventListener("offline", onOffline);
-        resolve("timeout");
-      }, ms);
-      const onOffline = () => {
-        window.clearTimeout(timer);
-        window.removeEventListener("offline", onOffline);
-        resolve("offline");
-      };
-      window.addEventListener("offline", onOffline, { once: true });
-    });
-
-  // 날짜 선택 시 슬롯 조회 + 오류별 자동 재시도
-  const fetchSlots = async () => {
-    if (!booking || !selectedDate) return;
-    setLoadingSlots(true);
-    setSlotsFallback(false);
-    setSlotsError(null);
-    setRetryInfo(null);
-
-    // 시작 시점부터 오프라인이면 자동 재시도를 즉시 중단하고
-    // 사용자에게 오프라인 상태를 표시한다(online 이벤트 발생 시 자동 재개).
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setLoadingSlots(false);
-      setServerSlots(null);
-      setSlotsFallback(false);
-      setSlotsError({
-        kind: "network",
-        message: "오프라인 상태입니다. 연결이 복구되면 자동으로 다시 시도합니다.",
-      });
-      return;
-    }
-
-    let lastError: SlotsError | null = null;
-    // 첫 시도
-    let attempt = 1;
-    let result = await attemptFetchSlots(booking.tarotist_id, selectedDate);
-    if (!active.current) return;
-    if (result.ok) {
-      setServerSlots(result.slots);
-      setBookedTimes(result.slots.filter((s) => s.booked).map((s) => s.time));
-      setLoadingSlots(false);
-      setRetryInfo(null);
-      return;
-    }
-    lastError = result.error;
-    const policy = retryPolicyFor(lastError.kind);
-    // 같은 류의 오류로 정해진 횟수만큼 자동 재시도
-    while (attempt < policy.max) {
-      const delay = policy.delays[attempt - 1] ?? policy.delays[policy.delays.length - 1] ?? 500;
-      setRetryInfo({
-        attempt: attempt + 1,
-        max: policy.max,
-        nextRetryAt: Date.now() + delay,
-      });
-      setSlotsError(lastError);
-      const wakeReason = await sleepOrUntilOffline(delay);
-      if (!active.current) return;
-      // 대기 도중 오프라인이 되면 자동 재시도를 중단하고
-      // online 이벤트가 fetchSlots를 다시 트리거하도록 한다.
-      if (wakeReason === "offline") {
-        setLoadingSlots(false);
-        setRetryInfo(null);
-        setSlotsError({
-          kind: "network",
-          message: "오프라인 상태입니다. 연결이 복구되면 자동으로 다시 시도합니다.",
-        });
-        return;
-      }
-      attempt += 1;
-      result = await attemptFetchSlots(booking.tarotist_id, selectedDate);
-      if (!active.current) return;
-      if (result.ok) {
-        setServerSlots(result.slots);
-        setBookedTimes(result.slots.filter((s) => s.booked).map((s) => s.time));
-        setLoadingSlots(false);
-        setRetryInfo(null);
-        setSlotsError(null);
-        setSlotsFallback(false);
-        return;
-      }
-      lastError = result.error;
-      // 오류 종류가 바뀌면 정책도 갱신
-      const nextPolicy = retryPolicyFor(lastError.kind);
-      if (nextPolicy.max > policy.max) policy.max = nextPolicy.max;
-    }
-
-    // 최종 실패 → 폴백
-    setRetryInfo(null);
-    setServerSlots(null);
-    setSlotsFallback(true);
-    setSlotsError(lastError);
-    const params = {
-      _tarotist_id: booking.tarotist_id,
-      _booking_date: selectedDate,
-      // The fallback must also resolve to one PostgREST overload.
-      _time_from: null,
-      _time_to: null,
-    };
-    const { data, error } = await supabase.rpc("get_booked_slots", params);
-    if (!active.current) return;
-    setLoadingSlots(false);
-    if (error) setBookedTimes([]);
-    else
-      setBookedTimes(
-        ((data ?? []) as Array<{ booking_time: string }>).map((r) => normTime(r.booking_time)),
-      );
-  };
-
-  useEffect(() => {
-    if (!booking || !selectedDate) {
-      setBookedTimes([]);
-      setServerSlots(null);
-      setSlotsFallback(false);
-      setSlotsError(null);
-      setRetryInfo(null);
-      return;
-    }
-    fetchSlots();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booking, selectedDate]);
-
-  // 다음 자동 재시도까지 남은 초를 1초 간격으로 갱신한다.
-  useEffect(() => {
-    const target = retryInfo?.nextRetryAt;
-    if (!target) {
-      setRetryCountdown(0);
-      return;
-    }
-    const tick = () => {
-      const remainingMs = target - Date.now();
-      setRetryCountdown(Math.max(0, Math.ceil(remainingMs / 1000)));
-    };
-    tick();
-    const id = window.setInterval(tick, 250);
-    return () => window.clearInterval(id);
-  }, [retryInfo?.nextRetryAt]);
-
-  // 브라우저 온라인/오프라인 상태를 추적하고,
-  // 다시 온라인이 되면 슬롯 조회를 자동 재개한다.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleOnline = () => {
-      setIsOnline(true);
-      // 다음 오프라인 발생 시 배너가 다시 표시되도록 닫힘 상태 초기화.
-      setOfflineBannerDismissed(false);
-      // 오프라인으로 인해 중단된 상태라면 다시 시도한다.
-      if (booking && selectedDate) {
-        void fetchSlots();
-      }
-    };
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [booking, selectedDate]);
 
   // 한국 표준시(KST, UTC+9) 기준으로 날짜/시간 계산을 통일한다.
   // 사용자의 로컬 타임존과 무관하게 항상 동일한 결과를 보장하기 위함.
@@ -807,151 +387,81 @@ function BookingChangeContent() {
   const requiresApproval = booking?.status === "confirmed";
   const hasPendingRequest = !!booking && booking.reschedule_status === "pending";
 
+  const selectedProblem = () => {
+    if (!booking || !selectedDate || !selectedTime) return "missing";
+    return slotProblem({ booking, date: selectedDate, time: selectedTime, daySlots, bookedTimes });
+  };
+  const problem = selectedProblem();
+
   const submit = async () => {
     if (!booking || !selectedDate || !selectedTime) return;
     // 동시 호출 방지: setSubmitting 의 React 렌더 갱신 전에 들어온
     // 추가 호출(연타/이중 클릭/이벤트 큐)을 동기 ref 로 즉시 차단한다.
     if (submittingRef.current) return;
-    submittingRef.current = true;
-    // 캘린더 구조상 selectedDate 는 항상 YYYY-MM-DD 이지만, 외부에서 주입된
-    // 값(쿼리 파라미터·복원된 상태 등)이 달력에 존재하지 않는 날짜(예:
-    // 2099-02-30, 2100-02-29)일 수 있다. 저장하면 DB·이메일·결제 섹션이
-    // 일관되게 망가지므로 여기서 한 번 더 차단한다.
-    if (!parseYmd(selectedDate)) {
-      toast.error("유효하지 않은 예약 날짜입니다", {
-        description: "달력에서 날짜를 다시 선택해 주세요.",
-      });
-      submittingRef.current = false;
+    // Revalidate when the dialog is confirmed. Time may have passed since render.
+    const issue = selectedProblem();
+    if (issue) {
+      if (issue === "invalid") {
+        toast.error("유효하지 않은 예약 날짜입니다", {
+          description: "달력에서 날짜를 다시 선택해 주세요.",
+        });
+      } else if (issue !== "missing") {
+        toast.error(
+          {
+            past: "지난 시간은 선택할 수 없습니다",
+            unavailable: "선택할 수 없는 시간입니다",
+            booked: "이미 예약된 시간입니다",
+            same: "기존 예약과 동일한 시간입니다",
+          }[issue],
+        );
+      }
       return;
     }
-    // 과거 날짜/시간 선택 차단 (방어적 검증)
-    if (isPastDate(selectedDate) || isPastSlot(selectedDate, selectedTime)) {
-      toast.error("지난 시간은 선택할 수 없습니다");
-      submittingRef.current = false;
-      return;
-    }
-    // 가용시간 외 슬롯 차단
-    if (!daySlots.includes(selectedTime)) {
-      toast.error("선택할 수 없는 시간입니다");
-      submittingRef.current = false;
-      return;
-    }
-    // 이미 예약된 슬롯 차단(본인 기존 시간 제외)
-    const isOwnSlot =
-      selectedDate === booking.booking_date && selectedTime === normTime(booking.booking_time);
-    if (!isOwnSlot && bookedTimes.includes(selectedTime)) {
-      toast.error("이미 예약된 시간입니다");
-      submittingRef.current = false;
-      return;
-    }
-    // 동일 시간이면 무시
-    if (selectedDate === booking.booking_date && selectedTime === normTime(booking.booking_time)) {
-      toast.error("기존 예약과 동일한 시간입니다");
-      submittingRef.current = false;
-      return;
-    }
-    // 멱등성: 동일한 bookingId 에 대해 이미 같은 pending 변경 요청이 존재하면
-    // 서버 update 호출을 생략한다(중복 변경 승인 요청 방지). 사용자에게는 동일한
-    // 성공 흐름(토스트 + /mypage 이동)을 제공한다.
-    if (
-      requiresApproval &&
-      booking.reschedule_status === "pending" &&
-      booking.pending_reschedule_date === selectedDate &&
-      normTime(booking.pending_reschedule_time ?? "") === selectedTime
-    ) {
-      const pendingDateLabel = formatDate(booking.pending_reschedule_date as string);
+    if (alreadyRequested(booking, selectedDate, selectedTime)) {
+      const pendingDateLabel = formatDate(selectedDate);
       const pendingTimeLabel = (booking.pending_reschedule_time ?? "").slice(0, 5);
       toast.success("이미 동일한 변경 승인 요청이 접수되어 있어 추가로 생성하지 않았습니다.", {
         description: `현재 상태: 승인 대기 중 · 변경 예정 일시: ${pendingDateLabel} · ${pendingTimeLabel}. 관리자 확인을 기다려 주세요.`,
       });
-      submittingRef.current = false;
       navigate({ to: "/mypage" });
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
-    // 예약 총액은 1인/30분 단가와 다르다. 기존 DB 가격 계산과 같은
-    // 인원·시간 기준으로 비교하되, 시간 변경으로 결제 기록을 덮어쓰지 않는다.
-    let quotedTotal: number | null = null;
     try {
-      const { data: tData } = await supabase
-        .from("tarotists")
-        .select("price_30min")
-        .eq("id", booking.tarotist_id)
-        .maybeSingle();
-      const rawPrice = (tData as { price_30min?: unknown } | null)?.price_30min;
-      if (typeof rawPrice === "number" && rawPrice > 0) {
-        const durationUnits = Math.max(1, Math.floor((booking.duration_min ?? 30) / 30));
-        const partySize = Math.max(1, booking.party_size ?? 1);
-        quotedTotal = rawPrice * durationUnits * partySize;
+      const changed = await checkReschedulePrice(booking);
+      if (!active.current) return;
+      if (changed) {
+        // 차액 입금·환불 정책은 미확정이다. 기존 입금/확정/변경요청을 보존하고
+        // 운영자 확인 전에는 새 시간이나 금액을 자동 적용하지 않는다.
+        toast.error(
+          "현재 요금이 예약 금액과 달라 자동 변경할 수 없어요. 기존 결제 내역은 유지되며, 운영자에게 문의해 주세요.",
+        );
+        return;
       }
-    } catch {
-      // 상담사 가격 조회 실패는 치명적이지 않다. 기존 흐름으로 진행.
-    }
-    if (!active.current) return;
-    const currentPrice = typeof booking.price === "number" ? booking.price : null;
-    if (quotedTotal !== null && currentPrice !== null && quotedTotal !== currentPrice) {
-      // 차액 입금·환불 정책은 미확정이다. 기존 입금/확정/변경요청을 보존하고
-      // 운영자 확인 전에는 새 시간이나 금액을 자동 적용하지 않는다.
-      setSubmitting(false);
-      submittingRef.current = false;
-      toast.error(
-        "현재 요금이 예약 금액과 달라 자동 변경할 수 없어요. 기존 결제 내역은 유지되며, 운영자에게 문의해 주세요.",
-      );
-      return;
-    }
 
-    const updatePayload: Record<string, unknown> = requiresApproval
-      ? {
-          // 결제 완료된 예약은 관리자 승인 대기 상태로 변경 요청만 저장
-          pending_reschedule_date: selectedDate,
-          pending_reschedule_time: selectedTime,
-          reschedule_requested_at: new Date().toISOString(),
-          reschedule_status: "pending" as const,
-        }
-      : {
-          // 결제 전 예약은 즉시 반영
-          booking_date: selectedDate,
-          booking_time: selectedTime,
-        };
-    const { error } = await supabase
-      .from("bookings")
-      .update(updatePayload as never)
-      .eq("id", booking.id);
-    if (!active.current) return;
-    setSubmitting(false);
-    submittingRef.current = false;
-    if (error) {
-      // 서버(DB 트리거/유니크 인덱스)가 슬롯 중복·과거 시간을 최종 검증한다.
-      const msg = error.message ?? "";
-      if (msg.includes("no longer available") || msg.includes("bookings_unique_active_slot")) {
-        toast.error("방금 다른 분이 예약한 시간이에요. 다른 시간을 선택해주세요.");
-      } else if (msg.includes("in the past")) {
-        toast.error("지난 시간으로는 변경할 수 없어요");
-      } else {
-        toast.error("변경에 실패했어요");
+      const { error } = await saveReschedule(booking, selectedDate, selectedTime);
+      if (!active.current) return;
+      if (error) {
+        toast.error(rescheduleErrorMessage(error.message, "변경에 실패했어요"));
+        return;
       }
-      return;
+      toast.success(
+        requiresApproval
+          ? "변경 요청이 접수되었습니다. 관리자 확인 후 반영됩니다."
+          : "상담시간이 변경되었습니다",
+      );
+      navigate({ to: "/mypage" });
+    } finally {
+      submittingRef.current = false;
+      if (active.current) setSubmitting(false);
     }
-    toast.success(
-      requiresApproval
-        ? "변경 요청이 접수되었습니다. 관리자 확인 후 반영됩니다."
-        : "상담시간이 변경되었습니다",
-    );
-    navigate({ to: "/mypage" });
   };
 
   const cancelRequest = async () => {
     if (!booking) return;
     setSubmitting(true);
-    const { error } = await supabase
-      .from("bookings")
-      .update({
-        pending_reschedule_date: null,
-        pending_reschedule_time: null,
-        reschedule_requested_at: null,
-        reschedule_status: null,
-      })
-      .eq("id", booking.id);
+    const { error } = await withdrawReschedule(booking.id);
     if (!active.current) return;
     setSubmitting(false);
     if (error) {
@@ -964,10 +474,10 @@ function BookingChangeContent() {
 
   // 예약 자체를 취소(상태를 cancelled로 변경)한다. 정책 동의 후 실행.
   const cancelBooking = async () => {
-    if (!booking) return;
+    if (!booking || !user) return;
     setSubmitting(true);
     try {
-      await runCancelBooking({ supabase, userId: user!.id }, { bookingId: booking.id });
+      await cancelAccountBooking(user.id, booking.id);
       if (!active.current) return;
       toast.success("예약이 취소되었습니다");
       // 현재 화면의 예약 정보를 즉시 갱신하고, 일정 시간 동안
@@ -1041,29 +551,7 @@ function BookingChangeContent() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {offlineBannerMounted && (
-        <div
-          role="status"
-          aria-live="assertive"
-          className={`fixed top-0 inset-x-0 z-50 bg-destructive text-destructive-foreground shadow-md transform-gpu transition-all duration-[250ms] ease-out motion-reduce:transition-none ${
-            offlineBannerShown ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"
-          }`}
-        >
-          <div className="container mx-auto relative flex items-center justify-center gap-2 px-10 py-2 text-sm font-medium">
-            <AlertCircle className="h-4 w-4" aria-hidden="true" />
-            <span>연결이 끊겼습니다. 네트워크 복구 시 자동으로 재개됩니다.</span>
-            <button
-              type="button"
-              ref={offlineCloseButtonRef}
-              onClick={() => setOfflineBannerDismissed(true)}
-              aria-label="오프라인 알림 닫기"
-              className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded hover:bg-destructive-foreground/15 transition-colors"
-            >
-              <X className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-      )}
+      <OfflineBanner isOnline={slots.isOnline} />
       <SiteHeader />
       <main className="flex-1 container mx-auto px-4 py-12 max-w-3xl">
         <Button variant="ghost" size="sm" asChild className="mb-4">
@@ -1480,167 +968,7 @@ function BookingChangeContent() {
                       </p>
                     ) : (
                       <>
-                        {slotsFallback && (
-                          <div
-                            role="status"
-                            className="mb-3 flex items-start justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
-                          >
-                            <div className="flex-1 space-y-1">
-                              <p className="font-medium">
-                                {slotsError?.kind === "network"
-                                  ? "네트워크 연결을 확인할 수 없어 임시 데이터로 표시 중입니다."
-                                  : slotsError?.kind === "server"
-                                    ? "가용 시간 서버에 일시적인 문제가 발생해 임시 데이터로 표시 중입니다."
-                                    : slotsError?.kind === "client"
-                                      ? "가용 시간 요청이 거부되어 임시 데이터로 표시 중입니다."
-                                      : "실시간 가용 시간 서버에 연결하지 못해 임시 데이터로 표시 중입니다."}{" "}
-                                선택 후 한 번 더 확인해주세요.
-                              </p>
-                              <p className="text-[11px] text-amber-200/80">
-                                <span className="font-semibold">원인: </span>
-                                {slotsError?.kind === "network"
-                                  ? "브라우저에서 서버로 요청을 보내지 못했습니다. Wi‑Fi/셀룰러 연결이 끊겼거나, 방화벽·VPN·광고 차단 확장 프로그램이 요청을 막고 있을 수 있습니다."
-                                  : slotsError?.kind === "server"
-                                    ? "가용 시간 API 서버에서 5xx 오류를 반환했습니다. 서비스 일시 장애 또는 데이터베이스 응답 지연일 가능성이 높습니다."
-                                    : slotsError?.kind === "client"
-                                      ? "요청 형식 또는 권한 문제로 서버가 4xx 오류를 반환했습니다. 예약 정보가 만료되었거나 세션이 끊겼을 수 있습니다."
-                                      : "응답을 해석하는 중 알 수 없는 문제가 발생했습니다."}
-                              </p>
-                              <p className="text-[11px] text-amber-200/80">
-                                <span className="font-semibold">다음 조치: </span>
-                                {slotsError?.kind === "network"
-                                  ? "네트워크 연결 상태를 확인하고, VPN/광고 차단을 끈 뒤 ‘다시 시도’를 눌러주세요. 계속 실패하면 잠시 후 다시 접속해 주세요."
-                                  : slotsError?.kind === "server"
-                                    ? "잠시(약 1~2분) 후 ‘다시 시도’를 눌러 주세요. 문제가 지속되면 다른 시간대에 다시 시도하거나 고객센터로 문의해 주세요."
-                                    : slotsError?.kind === "client"
-                                      ? "페이지를 새로고침하거나 다시 로그인한 뒤 시도해 주세요. 동일 오류가 반복되면 고객센터로 문의해 주세요."
-                                      : "페이지를 새로고침한 뒤 ‘다시 시도’를 눌러 주세요."}
-                              </p>
-                              {slotsError && (
-                                <p className="text-[11px] text-amber-200/70 break-all">
-                                  상세: {slotsError.status ? `HTTP ${slotsError.status} · ` : ""}
-                                  {slotsError.message}
-                                </p>
-                              )}
-                              <div className="flex flex-wrap items-center gap-2 pt-1">
-                                <span className="text-[11px] text-amber-200/80">관련 FAQ:</span>
-                                <a
-                                  href={BOOKING_FAQ_HREF}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 transition-colors"
-                                >
-                                  예약·결제 FAQ
-                                </a>
-                                <a
-                                  href="/help"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded border border-amber-400/30 bg-transparent px-2 py-0.5 text-[11px] font-medium text-amber-100/90 hover:bg-amber-500/15 transition-colors"
-                                >
-                                  전체 FAQ 보기
-                                </a>
-                              </div>
-                              <div className="rounded border border-amber-400/30 bg-amber-500/10 p-2 space-y-1">
-                                <p className="text-[11px] font-semibold text-amber-100">
-                                  예약 변경/취소 안내
-                                </p>
-                                <ul className="text-[11px] text-amber-200/80 list-disc pl-4 space-y-0.5">
-                                  <li>예약 변경은 상담 시작 24시간 전까지 가능합니다.</li>
-                                  <li>
-                                    예약 취소는 상담 시작 24시간 전까지 가능합니다. 취소 후 결제
-                                    내역에서 환불 처리 상태를 확인해 주세요.
-                                  </li>
-                                  <li>결제 완료된 예약의 일정 변경은 관리자 승인이 필요합니다.</li>
-                                </ul>
-                                <div className="flex flex-wrap items-center gap-2 pt-1">
-                                  <a
-                                    href={BOOKING_FAQ_HREF}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 transition-colors"
-                                  >
-                                    변경/취소 정책 자세히 보기
-                                  </a>
-                                </div>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2 pt-1">
-                                <span className="text-[11px] text-amber-200/80">
-                                  문제가 계속되나요?
-                                </span>
-                                <a
-                                  href="/support"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 transition-colors"
-                                >
-                                  문의하기
-                                </a>
-                                <a
-                                  href="http://pf.kakao.com/_daontarot/chat"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 transition-colors"
-                                >
-                                  카카오톡 상담
-                                </a>
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={fetchSlots}
-                              disabled={loadingSlots}
-                              className="shrink-0 h-7 px-2 text-xs"
-                            >
-                              {loadingSlots ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                              다시 시도
-                            </Button>
-                          </div>
-                        )}
-                        {retryInfo && !slotsFallback && (
-                          <div
-                            role="status"
-                            aria-live="polite"
-                            className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
-                          >
-                            <span className="flex items-center gap-2">
-                              {isOnline ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <AlertCircle className="h-3 w-3" />
-                              )}
-                              <span>
-                                가용 시간 서버에 다시 연결 중… (시도 {retryInfo.attempt}/
-                                {retryInfo.max})
-                                {!isOnline ? (
-                                  <span className="ml-1 text-muted-foreground/80">
-                                    · 오프라인 — 연결 복구 시 자동 재개
-                                  </span>
-                                ) : retryInfo.nextRetryAt && retryCountdown > 0 ? (
-                                  <span className="ml-1 text-muted-foreground/80">
-                                    · 다음 재시도까지 {retryCountdown}s
-                                  </span>
-                                ) : retryInfo.nextRetryAt ? (
-                                  <span className="ml-1 text-muted-foreground/80">
-                                    · 재시도 중…
-                                  </span>
-                                ) : null}
-                              </span>
-                            </span>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={fetchSlots}
-                              disabled={!isOnline}
-                              className="shrink-0 h-7 px-2 text-xs"
-                            >
-                              지금 다시 시도
-                            </Button>
-                          </div>
-                        )}
+                        <RescheduleConnectionNotice slots={slots} faqHref={BOOKING_FAQ_HREF} />
                         <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
                           {(() => {
                             const enriched = daySlots.map((t) => {
@@ -1973,20 +1301,7 @@ function BookingChangeContent() {
                             setAgreeChange(false);
                             setConfirmChangeOpen(true);
                           }}
-                          disabled={
-                            !selectedDate ||
-                            !selectedTime ||
-                            submitting ||
-                            !parseYmd(selectedDate) ||
-                            isPastDate(selectedDate) ||
-                            isPastSlot(selectedDate, selectedTime) ||
-                            !daySlots.includes(selectedTime) ||
-                            (!(
-                              selectedDate === booking.booking_date &&
-                              selectedTime === normTime(booking.booking_time)
-                            ) &&
-                              bookedTimes.includes(selectedTime))
-                          }
+                          disabled={submitting || (problem !== null && problem !== "same")}
                           data-approval-action={approvalState}
                         >
                           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}

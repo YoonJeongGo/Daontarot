@@ -22,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatLeadTime, type PeriodComparison } from "@/routes/admin.config-fallback-alerts";
+import { formatLeadTime, type PeriodComparison } from "@/lib/alert-period-metrics";
 import { X } from "lucide-react";
 
 const LEGEND_OPEN_KEY = "period-comparison:legend-open";

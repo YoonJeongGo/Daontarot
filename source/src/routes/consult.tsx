@@ -6,7 +6,6 @@ import { addMonths, eachDayOfInterval, endOfMonth, format } from "date-fns";
 import {
   applyDateAvailability,
   bookingTimeFilter,
-  normalizeTime,
   dateBusinessWindows,
   kstParts,
   isPastBookingSlot,
@@ -24,9 +23,6 @@ import { BOOKING_DURATION_MIN, estimateBookingPrice } from "@/lib/booking-price"
 import { bookingOfferLabel, readBookingOffer } from "@/lib/counselor-booking-option";
 import {
   createBookingAttempt,
-  submitBookingAttempt,
-  queryBookingAttempt,
-  retryBookingAttempt,
   type BookingAttempt,
   type BookingCreateOutcome,
 } from "@/lib/booking-create";
@@ -47,9 +43,17 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { useActiveAvailability, useBookedSlots } from "@/hooks/use-consult-availability";
+import {
+  checkConsultBooking,
+  submitConsultBooking,
+  loadConsultProfile,
+  loadConsultTarotists,
+  type Tarotist,
+} from "@/lib/consult-data";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast-dedupe";
+import { WEEKDAY_LABELS } from "@/lib/format-booking-date";
 import { mergeBusinessHoursForDate } from "@/lib/merge-business-hours";
 import { saveDisplayNameFn } from "@/lib/profile.functions";
 import { validateProfileName } from "@/lib/profile-validation";
@@ -92,24 +96,6 @@ export const Route = createFileRoute("/consult")({
 
   component: () => <ConsultPage />,
 });
-
-type Tarotist = {
-  id: string;
-  slug: string;
-  name: string;
-  title: string;
-  specialty: string;
-  years: number;
-  price_30min: number;
-  booking_offer?: unknown;
-};
-
-type Availability = {
-  day_of_week: number;
-  start_time: string;
-  end_time: string;
-  slot_duration_min: number;
-};
 
 // Named export so tests (and any future programmatic mounts) don't have to
 // reach into TanStack's internal `Route.options.component` shape.
@@ -256,46 +242,21 @@ function ConsultContent({
   useEffect(() => {
     if (!profileUserId) return;
     let current = true;
-    void supabase
-      .from("profiles")
-      .select("display_name")
-      .eq("user_id", profileUserId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (current && active.current && data?.display_name) {
-          savedName.current = data.display_name.trim();
-          if (!nameEdited.current) setName(data.display_name);
-        }
-      });
+    void loadConsultProfile(profileUserId).then(({ data }) => {
+      if (current && active.current && data?.display_name) {
+        savedName.current = data.display_name.trim();
+        if (!nameEdited.current) setName(data.display_name);
+      }
+    });
     return () => {
       current = false;
     };
   }, [profileUserId]);
   const [submitting, setSubmitting] = useState(false);
   const [restrictedTarotist, setRestrictedTarotist] = useState<string | null>(null);
-  const [availability, setAvailability] = useState<Availability[]>([]);
   const dateSchedule = useDateScheduleRules(selected, selectedDate, visibleRange);
-  // availability 로딩 여부 — "아직 안 옴" 과 "0건" 을 UI 에서 구분하기 위함.
-  const [weeklyStatus, setWeeklyStatus] = useState<"ready" | "loading" | "error">("ready");
-  const [weeklyRetry, setWeeklyRetry] = useState(0);
-  const loadingAvailability = weeklyStatus === "loading";
-  const [bookedTimes, setBookedTimes] = useState<string[]>([]);
-  const [loadingSlots, setLoadingSlots] = useState(false);
-  const [slotError, setSlotError] = useState(false);
-  // 현재 슬롯을 차단하는 예약 상태 목록 (관리자 설정)
-  const [blockingList, setBlockingList] = useState<string[]>(["pending_payment", "confirmed"]);
-  // app_settings 변경 이벤트마다 증가 — BLOCKING 값이 동일해 setBlockingList 가
-  // 스킵되더라도 예약 슬롯은 항상 최신으로 재조회하기 위한 트리거.
-  const [slotRefetchTick, setSlotRefetchTick] = useState(0);
-  // 최신 선택값 ref — realtime 핸들러에서 stale closure 없이 가드용으로 읽음
-  const selectedRef = useRef<string | null>(null);
-  const selectedDateRef = useRef<string | null>(null);
-  useEffect(() => {
-    selectedRef.current = selected;
-  }, [selected]);
-  useEffect(() => {
-    selectedDateRef.current = selectedDate;
-  }, [selectedDate]);
+  const { availability, weeklyStatus, loadingAvailability, retryWeekly } =
+    useActiveAvailability(selected);
   // 예약 시작시간/예약 종료시간 필터 — 노출할 시간대를 좁혀줍니다.
   const [timeFrom, setTimeFrom] = useState<string>("");
   const [timeTo, setTimeTo] = useState<string>("");
@@ -306,17 +267,22 @@ function ConsultContent({
     to: filterTo,
   } = bookingTimeFilter(timeFrom, timeTo);
 
-  // 선택된 날짜에 해당하는 요일의 가용 슬롯 계산
-  const daySlots: string[] = (() => {
-    if (!selectedDate || weeklyStatus !== "ready" || dateSchedule.loading || dateSchedule.error)
-      return [];
-    const dow = new Date(selectedDate + "T00:00:00").getDay();
-    return applyDateAvailability(
-      availability,
-      dateSchedule.rules.filter((rule) => rule.schedule_date === selectedDate),
-      dow,
-    );
-  })();
+  const { bookedTimes, loadingSlots, slotError, retrySlots } = useBookedSlots(
+    selected,
+    selectedDate,
+    filterFrom,
+    filterTo,
+  );
+  const scheduleReady = weeklyStatus === "ready" && !dateSchedule.loading && !dateSchedule.error;
+  const rulesForDate = (date: string) =>
+    dateSchedule.rules.filter((rule) => rule.schedule_date === date);
+  const slotsForDate = (date: string, weekday: number) =>
+    applyDateAvailability(availability, rulesForDate(date), weekday);
+  const daySlots =
+    selectedDate && scheduleReady
+      ? slotsForDate(selectedDate, new Date(selectedDate + "T00:00:00").getDay())
+      : [];
+  const selectedDateIsDayOff = !!selectedDate && scheduleReady && daySlots.length === 0;
 
   const visibleSlots = daySlots.filter(
     (slot) => (!filterFrom || slot >= filterFrom) && (!filterTo || slot <= filterTo),
@@ -327,10 +293,10 @@ function ConsultContent({
   // - 운영자가 admin 에서 블록을 늘리거나 줄여도 이 요약은 즉시 그 결과를 반영한다.
   // /checkout 의 운영시간 요약과 단일 소스를 공유한다.
   const mergedBusinessHours = mergeBusinessHoursForDate(
-    selectedDate && weeklyStatus === "ready" && !dateSchedule.loading && !dateSchedule.error
+    selectedDate && scheduleReady
       ? dateBusinessWindows(
           availability,
-          dateSchedule.rules.filter((rule) => rule.schedule_date === selectedDate),
+          rulesForDate(selectedDate),
           new Date(`${selectedDate}T00:00:00Z`).getUTCDay(),
         )
       : [],
@@ -342,19 +308,13 @@ function ConsultContent({
     const fetchTarotists = async () => {
       setLoadingList(true);
       setOfferError(false);
-      const { data, error } = await supabase
-        .from("tarotists")
-        .select("id, slug, name, title, specialty, years, price_30min, booking_offer")
-        .eq("is_active", true)
-        .order("name", { ascending: true })
-        .order("id", { ascending: true });
+      const { data: list, error } = await loadConsultTarotists();
       if (!current || !active.current) return;
       if (error) {
         setTarotists([]);
         setOfferError(true);
         toast.error("타로 선생님 정보를 불러오지 못했어요");
       } else {
-        const list = (data ?? []) as unknown as Tarotist[];
         // 결제 실패/취소 후 '새로 예약하기'로 돌아왔거나, 이전 방문에서 선택했던
         // 상담사가 로컬에 보존돼 있으면 리스트 맨 앞으로 끌어올리고 자동 선택한다.
         if (effectivePrefillId && list.some((t) => t.id === effectivePrefillId)) {
@@ -458,172 +418,16 @@ function ConsultContent({
     focusTarotistCard(effectivePrefillId);
   }, [effectivePrefillId, loadingList, focusTarotistCard]);
 
-  // BLOCKING status 목록 로드 (app_settings)
-  useEffect(() => {
-    let cancelled = false;
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastSerialized: string | null = null;
-    let lastUpdatedAt: string | null = null;
-    const fetchBlocking = async () => {
-      const { data } = await supabase
-        .from("app_settings")
-        .select("value, updated_at")
-        .eq("key", "booking_blocking_statuses")
-        .maybeSingle();
-      if (cancelled) return;
-      // updated_at 이 동일하면 변경 없음 — 스킵
-      const updatedAt = (data?.updated_at ?? null) as string | null;
-      if (updatedAt && updatedAt === lastUpdatedAt) return;
-      lastUpdatedAt = updatedAt;
-      const next =
-        Array.isArray(data?.value) && data.value.length > 0
-          ? (data.value as string[])
-          : ["pending_payment", "confirmed"];
-      // 동일한 값이면 setState 생략 (중복 제거)
-      const serialized = JSON.stringify([...next].sort());
-      if (serialized === lastSerialized) return;
-      lastSerialized = serialized;
-      setBlockingList(next);
-    };
-    const scheduleFetch = () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        debounceTimer = null;
-        fetchBlocking();
-      }, 200);
-    };
-    fetchBlocking();
-    // 관리자 설정 변경을 즉시 반영
-    const channel = supabase
-      .channel("consult-app-settings-blocking")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "app_settings",
-          filter: "key=eq.booking_blocking_statuses",
-        },
-        () => {
-          scheduleFetch();
-          // 예약 슬롯 재조회는 현재 선택된 (상담사 + 날짜) 컨텍스트가 있을
-          // 때만 의미가 있다. 선택이 없으면 setState 자체를 생략한다.
-          if (cancelled) return;
-          if (!selectedRef.current || !selectedDateRef.current) return;
-          setSlotRefetchTick((n) => n + 1);
-        },
-      )
-      .subscribe();
-    return () => {
-      cancelled = true;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
-  }, []);
-
-  // 상담사 변경 시 가용시간 로드
-  useEffect(() => {
-    let current = true;
-    if (!selected) {
-      setAvailability([]);
-      setWeeklyStatus("ready");
-      return;
-    }
-    const fetchAvailability = async () => {
-      setWeeklyStatus("loading");
-      const { data, error } = await supabase
-        .from("tarotist_availability")
-        .select("day_of_week, start_time, end_time, slot_duration_min")
-        .eq("tarotist_id", selected)
-        .eq("is_active", true);
-      if (!current || !active.current) return;
-      if (error) throw error;
-      setAvailability((data ?? []) as Availability[]);
-      setWeeklyStatus("ready");
-    };
-    void fetchAvailability().catch(() => {
-      if (!current || !active.current) return;
-      setWeeklyStatus("error");
-      setAvailability([]);
-      toast.error("가용시간을 불러오지 못했어요");
-    });
-    return () => {
-      current = false;
-    };
-  }, [selected, weeklyRetry]);
-
   // 휴무일은 초기화하되, 요청한 시각을 다른 시각으로 바꾸지 않는다.
   // 선택한 시각이 운영 시간과 맞지 않으면 아래에서 직접 다시 선택하도록 안내한다.
   useEffect(() => {
-    if (!selectedDate || weeklyStatus !== "ready" || dateSchedule.loading || dateSchedule.error)
-      return;
-    if (availability.length === 0 && dateSchedule.rules.length === 0) return;
-    const dow = new Date(selectedDate + "T00:00:00").getDay();
-    const effectiveSlots = applyDateAvailability(
-      availability,
-      dateSchedule.rules.filter((rule) => rule.schedule_date === selectedDate),
-      dow,
-    );
-    if (effectiveSlots.length === 0) {
+    if (selectedDateIsDayOff && (availability.length > 0 || dateSchedule.rules.length > 0)) {
       setSelectedDate(null);
       setSelectedTime(null);
       setTimeFrom("");
       setTimeTo("");
-      return;
     }
-  }, [
-    selectedDate,
-    availability,
-    weeklyStatus,
-    dateSchedule.loading,
-    dateSchedule.error,
-    dateSchedule.rules,
-  ]);
-
-  // 날짜 선택 시 예약된 슬롯 로드
-  useEffect(() => {
-    let current = true;
-    if (!selected || !selectedDate) {
-      setBookedTimes([]);
-      return;
-    }
-    const fetchBooked = async () => {
-      setLoadingSlots(true);
-      setSlotError(false);
-      // 시간대 필터가 설정돼 있으면 RPC 단계에서 범위를 좁혀 불필요한 행을
-      // 가져오지 않는다. "HH:MM" → "HH:MM:00" 으로 정규화해 Postgres time
-      // 캐스팅과 호환되게 만든다.
-      const params = {
-        _tarotist_id: selected!,
-        _booking_date: selectedDate!,
-        // Explicit nulls select the four-argument PostgREST overload.
-        _time_from: filterFrom ? `${filterFrom}:00` : null,
-        _time_to: filterTo ? `${filterTo}:00` : null,
-      };
-      const { data, error } = await supabase.rpc("get_booked_slots", params);
-      if (!current) return;
-      setLoadingSlots(false);
-      if (error) {
-        setBookedTimes([]);
-        setSlotError(true);
-      } else {
-        setBookedTimes(
-          ((data ?? []) as Array<{ booking_time: string }>).map((r) =>
-            normalizeTime(r.booking_time),
-          ),
-        );
-      }
-    };
-    void fetchBooked().catch(() => {
-      if (current) {
-        setLoadingSlots(false);
-        setSlotError(true);
-      }
-    });
-    return () => {
-      current = false;
-    };
-  }, [selected, selectedDate, blockingList, slotRefetchTick, filterFrom, filterTo]);
+  }, [selectedDateIsDayOff, selectedDate, availability, dateSchedule.rules]);
 
   const days = eachDayOfInterval({
     start: new Date(visibleRange.from + "T12:00:00"),
@@ -637,7 +441,6 @@ function ConsultContent({
     }
   };
 
-  const dayNames = ["일", "월", "화", "수", "목", "금", "토"];
   const selectedTarotist = tarotists.find((t) => t.id === selected);
   const offer = readBookingOffer(selectedTarotist?.booking_offer);
   const validParty = typeof partySize === "number" && offer.partySizes.includes(partySize);
@@ -652,17 +455,9 @@ function ConsultContent({
   // 상담사 선택 후 가용시간 데이터가 한 건도 없는 상태 (로딩 완료 후)
   const noAvailabilityForTarotist =
     !!selected &&
-    weeklyStatus === "ready" &&
-    !dateSchedule.loading &&
-    !dateSchedule.error &&
+    scheduleReady &&
     availability.length === 0 &&
     !dateSchedule.rules.some((rule) => rule.kind === "override");
-  const selectedDateIsDayOff =
-    !!selectedDate &&
-    weeklyStatus === "ready" &&
-    !dateSchedule.loading &&
-    !dateSchedule.error &&
-    daySlots.length === 0;
 
   // 같은 날(오늘) 선택 시 이미 지나간 시간은 후보에서 제외.
   const nowHHMM = kstParts().time;
@@ -723,13 +518,7 @@ function ConsultContent({
     bookingInFlight.current = true;
     setSubmitting(true);
     try {
-      acceptOutcome(
-        await (retry ? retryBookingAttempt : queryBookingAttempt)(
-          supabase,
-          pendingAttempt,
-          user?.id,
-        ),
-      );
+      acceptOutcome(await checkConsultBooking(pendingAttempt, user?.id, retry));
     } finally {
       bookingInFlight.current = false;
       if (active.current) setSubmitting(false);
@@ -783,7 +572,7 @@ function ConsultContent({
         memo,
       });
       setPendingAttempt(attempt);
-      acceptOutcome(await submitBookingAttempt(supabase, attempt, user.id));
+      acceptOutcome(await submitConsultBooking(attempt, user.id));
     } catch {
       if (active.current)
         toast.error("예약 정보를 저장하지 못했습니다. 입력 내용을 확인해 주세요.");
@@ -1102,23 +891,17 @@ function ConsultContent({
                       scheduleLoading || weeklyStatus === "error" || !!dateSchedule.error;
                     const noAvailability =
                       !isPast &&
-                      weeklyStatus === "ready" &&
-                      !dateSchedule.loading &&
-                      !dateSchedule.error &&
+                      scheduleReady &&
                       (monthStart !== null ||
                         availability.length > 0 ||
                         dateSchedule.rules.some((rule) => rule.schedule_date === key)) &&
-                      applyDateAvailability(
-                        availability,
-                        dateSchedule.rules.filter((rule) => rule.schedule_date === key),
-                        d.getDay(),
-                      ).length === 0;
+                      slotsForDate(key, d.getDay()).length === 0;
                     const disabled = isPast || scheduleUnavailable || noAvailability;
                     return (
                       <button
                         key={key}
                         data-date={key}
-                        aria-label={`${format(d, "yyyy년 M월 d일")} ${dayNames[d.getDay()]}요일${noAvailability ? " 휴무" : ""}`}
+                        aria-label={`${format(d, "yyyy년 M월 d일")} ${WEEKDAY_LABELS[d.getDay()]}요일${noAvailability ? " 휴무" : ""}`}
                         aria-current={key === todayKey ? "date" : undefined}
                         aria-pressed={isSelected}
                         onClick={() => {
@@ -1146,7 +929,7 @@ function ConsultContent({
                         }`}
                       >
                         <span className="text-xs text-muted-foreground">
-                          {dayNames[d.getDay()]}
+                          {WEEKDAY_LABELS[d.getDay()]}
                         </span>
                         <span className="font-display text-lg font-semibold">{d.getDate()}</span>
                         {isSelected && (
@@ -1165,11 +948,7 @@ function ConsultContent({
                 {weeklyStatus === "error" && (
                   <p role="alert" className="mb-3 text-sm text-destructive">
                     기본 운영시간을 확인하지 못했습니다.{" "}
-                    <button
-                      type="button"
-                      onClick={() => setWeeklyRetry((n) => n + 1)}
-                      className="underline"
-                    >
+                    <button type="button" onClick={retryWeekly} className="underline">
                       운영시간 다시 확인
                     </button>
                   </p>
@@ -1316,11 +1095,7 @@ function ConsultContent({
                     {slotError && (
                       <p role="alert" className="mb-3 text-sm text-destructive">
                         예약된 시간을 확인하지 못했습니다. 확인 전에는 예약할 수 없습니다.{" "}
-                        <button
-                          type="button"
-                          className="underline"
-                          onClick={() => setSlotRefetchTick((value) => value + 1)}
-                        >
+                        <button type="button" className="underline" onClick={retrySlots}>
                           다시 확인
                         </button>
                       </p>

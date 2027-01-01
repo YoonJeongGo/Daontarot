@@ -1,41 +1,21 @@
 import { canReportDeposit, depositReview, refundLabel } from "@/lib/deposit-review";
 import { useRef } from "react";
 import { Link } from "@tanstack/react-router";
-import { supabase } from "@/integrations/supabase/client";
+import { loadInquiryBookings, inquiryBookingFields } from "@/lib/customer-bookings";
+import { withinCancellationWindow } from "@/lib/booking-cancellation";
 import { counselorBookingLabels } from "@/lib/counselor-bookings";
 import type { InquiryRoom } from "@/lib/inquiry-chat";
 import { useCommunityLoad } from "@/lib/use-community-load";
-import { getHoursUntilStart, useCancelBooking } from "@/hooks/use-cancel-booking";
+import { useCancelBooking } from "@/hooks/use-cancel-booking";
 import { CatalogFailure } from "./catalog-ui";
 import { CancelBookingModal } from "./cancel-booking-modal";
 import { Button } from "./ui/button";
-
-const bookingFields =
-  "id,user_id,tarotist_id,booking_date,booking_time,price,paid_at,status,payment_route,confirmation_basis,deposit_reported_at,deposit_flagged_at,payment_status,refund_amount,is_instant,payment_environment" as const;
 
 export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room: InquiryRoom }) {
   const list = useCommunityLoad(
     `inquiry-bookings:${actorId}:${room.id}:${room.bookingIds.join(",")}`,
     room.amCustomer,
-    async () => {
-      // Keep the URL of each PostgREST lookup bounded for long-running conversations.
-      const batches = [];
-      for (let offset = 0; offset < room.bookingIds.length; offset += 50) {
-        const { data, error } = await supabase
-          .from("bookings")
-          .select(bookingFields)
-          .eq("user_id", actorId)
-          .eq("tarotist_id", room.counselorId)
-          .in("id", room.bookingIds.slice(offset, offset + 50));
-        if (error || !data) throw new Error("연결된 예약을 불러오지 못했어요.");
-        batches.push(...data);
-      }
-      return new Map(
-        batches
-          .filter((row) => row.user_id === actorId && row.tarotist_id === room.counselorId)
-          .map((row) => [row.id, row]),
-      );
-    },
+    () => loadInquiryBookings(actorId, room.counselorId, room.bookingIds),
   );
   const returnTo = useRef<{
     id: string;
@@ -47,7 +27,7 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
   const cancel = useCancelBooking({
     expectedActorId: actorId,
     analyticsSource: "inquiry",
-    refetchSelect: bookingFields,
+    refetchSelect: inquiryBookingFields,
     onOptimisticUpdate: (bookingId) => {
       if (returnTo.current?.id === bookingId) returnTo.current.cancelled = true;
       list.reload();
@@ -66,7 +46,7 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
             !depositReview(booking) &&
             !refundLabel(booking) &&
             (booking.status === "pending_payment" || booking.status === "confirmed");
-          const withinCancellationWindow = cancellable && getHoursUntilStart(booking) >= 24;
+          const inWindow = cancellable && withinCancellationWindow(booking);
           return (
             <li key={id} className="space-y-1" data-testid={`inquiry-linked-booking-${id}`}>
               {booking && (
@@ -111,7 +91,7 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={cancel.cancelling || !withinCancellationWindow}
+                    disabled={cancel.cancelling || !inWindow}
                     onClick={(event) => {
                       const button = event.currentTarget;
                       returnTo.current = {
@@ -127,7 +107,7 @@ export function InquiryLinkedBookings({ actorId, room }: { actorId: string; room
                   </Button>
                 )}
               </div>
-              {cancellable && !withinCancellationWindow && (
+              {cancellable && !inWindow && (
                 <p className="text-xs text-muted-foreground">
                   예약 취소는 상담 시작 24시간 전까지 가능해요.{" "}
                   <Link to="/support" className="underline">

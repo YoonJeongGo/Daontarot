@@ -1,3 +1,4 @@
+import { withinCancellationWindow } from "@/lib/booking-cancellation";
 import { canReportDeposit, depositReview, paidBooking, refundLabel } from "@/lib/deposit-review";
 import { DepositReviewNotice } from "@/components/deposit-review-notice";
 import { useRef } from "react";
@@ -210,9 +211,10 @@ export function MyBookingsPanel({ userId, bookings, onCancelled }: MyBookingsPan
                       !refundLabel(b) &&
                       b.status !== "cancelled" &&
                       b.status !== "completed" &&
-                      Date.parse(`${b.booking_date}T${normTime(b.booking_time)}:00+09:00`) -
-                        Date.now() >=
-                        86400000 && (
+                      withinCancellationWindow({
+                        booking_date: b.booking_date,
+                        booking_time: normTime(b.booking_time),
+                      }) && (
                         <Button
                           size="sm"
                           variant="ghost"

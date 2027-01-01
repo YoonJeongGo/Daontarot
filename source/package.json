@@ -10,6 +10,7 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "lint": "eslint .",
+    "check:architecture": "node scripts/check-architecture.mjs",
     "format": "prettier --write .",
     "test": "vitest run",
     "test:concurrency": "vitest run src/server/cleanup-alert.test.ts src/test/a11y-quarantine-metrics-concurrency.test.ts",

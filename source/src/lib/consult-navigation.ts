@@ -2,7 +2,7 @@ import { isValidDateKey, kstParts } from "./booking-slots";
 import { defaultStringifySearch } from "@tanstack/router-core";
 import { bookingPartySizeSchema } from "./booking-price";
 import { normalizeCatalogSearch } from "./catalog-ui-state";
-import { normalizeDiscoverySearch, type DiscoverySearch } from "./catalog-discovery-state";
+import { normalizeDiscoverySearch, type DiscoverySearch } from "./discovery-search";
 import { homeRankingKind, type HomeRankingKind } from "./community-types";
 import { counselorSearchGroup } from "./unified-search";
 import type { CatalogQuery } from "./catalog.types";

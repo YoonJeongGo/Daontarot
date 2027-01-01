@@ -8,16 +8,16 @@ import { SiteFooter } from "@/components/site-footer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  loadBookingDetail,
+  loadBookingContacts,
+  type BookingDetail,
+} from "@/lib/booking-detail-data";
 import { useAuth } from "@/lib/auth";
 import { useAdminAccess } from "@/hooks/use-admin-access";
 
 import { bookingDetailHref, bookingDetailOrigin } from "@/lib/booking-detail-origin";
-import {
-  historyEnvironmentLabels,
-  paymentEvidenceLabel,
-  type PaymentHistoryItem,
-} from "@/lib/payment-history";
+import { historyEnvironmentLabels, paymentEvidenceLabel } from "@/lib/payment-history";
 import {
   PAYMENT_STATUS_LABEL,
   PAYMENT_STATUS_VARIANT,
@@ -31,36 +31,6 @@ const STATUS_LABEL: Record<string, string> = {
   confirmed: "예약확정",
   completed: "상담완료",
   cancelled: "취소됨",
-};
-
-type BookingDetail = {
-  is_instant?: boolean;
-  id: string;
-  user_id: string;
-  booking_date: string;
-  booking_time: string;
-  duration_min: number;
-  party_size: number;
-  price: number;
-  status: string;
-  memo: string | null;
-  paid_at: string | null;
-  deposit_reported_at?: string | null;
-  deposit_flagged_at?: string | null;
-  depositor_name: string | null;
-  payment_method: string;
-  payment_status: string;
-  payment_route?: string | null;
-  payment_environment: PaymentHistoryItem["payment_environment"];
-  confirmation_basis: PaymentHistoryItem["confirmation_basis"];
-  payment_method_detail: string | null;
-  payment_receipt_url: string | null;
-  refund_amount: number | null;
-  refunded_at: string | null;
-  payment_due_at: string | null;
-  created_at: string;
-  tarotist_id: string;
-  contact_phone: string | null;
 };
 
 export const Route = createFileRoute("/booking/$bookingId")({
@@ -146,29 +116,14 @@ function BookingDetailForAccount() {
     setProfilePhone(null);
     setError(null);
     try {
-      const { data: rawData, error: err } = await supabase
-        .from("bookings")
-        .select(
-          "id, is_instant, user_id, booking_date, booking_time, duration_min, party_size, price, status, memo, paid_at, deposit_reported_at, deposit_flagged_at, depositor_name, payment_method, payment_status, payment_environment, payment_route, confirmation_basis, payment_method_detail, payment_receipt_url, refund_amount, refunded_at, payment_due_at, created_at, tarotist_id, contact_phone",
-        )
-        .eq("id", bookingId)
-        .maybeSingle();
-      // The generated schema predates these existing payment-evidence columns.
-      const data = rawData as unknown as BookingDetail | null;
+      const { data, error: err } = await loadBookingDetail(bookingId);
       if (!active.current || serial !== request.current) return;
       if (err) setError("예약 정보를 불러오지 못했어요.");
       else if (!data || data.id !== bookingId) setError("예약을 찾을 수 없어요.");
       else {
         setBooking(data);
         setError(null);
-        const [{ data: t }, { data: p }] = await Promise.all([
-          supabase.from("tarotists").select("name").eq("id", data.tarotist_id).maybeSingle(),
-          supabase
-            .from("profiles")
-            .select("display_name, nickname, phone")
-            .eq("user_id", data.user_id)
-            .maybeSingle(),
-        ]);
+        const [{ data: t }, { data: p }] = await loadBookingContacts(data);
         if (!active.current || serial !== request.current) return;
         setTarotistName(t?.name ?? null);
         setProfileName(p?.display_name ?? p?.nickname ?? null);

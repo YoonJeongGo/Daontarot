@@ -1,3 +1,4 @@
+import { withinCancellationWindow } from "@/lib/booking-cancellation";
 import { canReportDeposit, depositReview, paidBooking, refundLabel } from "@/lib/deposit-review";
 import { DepositReviewNotice } from "@/components/deposit-review-notice";
 import { ConsultRoomLink } from "@/components/consult-room-link";
@@ -8,7 +9,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { avatarUploadStatusFn, uploadAvatarFn } from "@/lib/avatar.functions";
 import { saveDisplayNameFn } from "@/lib/profile.functions";
 import { AVATAR_MIME_TYPES, MAX_AVATAR_BYTES } from "@/lib/avatar-validation";
-import { resolveAvatarDisplayUrl } from "@/lib/avatar-url";
+import { loadAccountProfile, resolveAvatarUrl, updateAccountPassword } from "@/lib/account-profile";
 import {
   Calendar,
   Clock,
@@ -16,7 +17,6 @@ import {
   Sparkles,
   Edit,
   X as XIcon,
-  CheckCircle2,
   Loader2,
   CalendarCheck,
   Settings,
@@ -64,12 +64,13 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { BookingReviewEntry } from "@/components/tarotist-reviews";
 import { ExportHistoryList } from "@/components/export-history-list";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/lib/toast-dedupe";
 import { formatBookingDate } from "@/lib/format-booking-date";
-import { kstParts } from "@/lib/booking-slots";
-import { useCancelBooking } from "@/hooks/use-cancel-booking";
+import type { AccountBooking as Booking } from "@/lib/account-bookings";
+import { useAccountBookings } from "@/hooks/use-account-bookings";
+import { useAccountUnreadCount } from "@/hooks/use-account-unread-count";
+import { useRescheduleNotices } from "@/hooks/use-reschedule-notices";
 
 export const Route = createFileRoute("/mypage")({
   validateSearch: (input: Record<string, unknown>): { view?: "favorites" } =>
@@ -85,37 +86,6 @@ export const Route = createFileRoute("/mypage")({
   }),
   component: MyPage,
 });
-
-type Booking = {
-  is_instant?: boolean;
-  id: string;
-  tarotist_id?: string;
-  payment_environment?: "live" | "simulation" | "provider_test";
-  booking_date: string;
-  booking_time: string;
-  party_size: number;
-  duration_min: number;
-  status: "pending_payment" | "confirmed" | "completed" | "cancelled";
-  price: number;
-  payment_route?: string;
-  confirmation_basis?: string;
-  deposit_reported_at?: string | null;
-  deposit_flagged_at?: string | null;
-  payment_status?: string;
-  paid_at: string | null;
-  pending_reschedule_date: string | null;
-  pending_reschedule_time: string | null;
-  reschedule_status: "pending" | "approved" | "rejected" | null;
-  refund_amount?: number | null;
-  refund_policy_applied?: string | null;
-  cancelled_at?: string | null;
-  tarotists: {
-    name: string;
-    title: string;
-  } | null;
-};
-
-const timeSlots = ["10:00", "11:00", "13:00", "14:00", "15:00", "16:00", "19:00", "20:00", "21:00"];
 
 const statusLabel = {
   pending_payment: "입금 대기",
@@ -162,6 +132,10 @@ function ReservationControls({
   const pending = canReportDeposit(b);
   const reviewing = !!depositReview(b);
   const untilStart = bookingStart(b) - now;
+  const cancelAllowed = withinCancellationWindow(
+    { booking_date: b.booking_date, booking_time: b.booking_time.slice(0, 5) },
+    now,
+  );
   return (
     <div className="flex w-full flex-wrap items-center gap-2 border-t border-gold/10 pt-3">
       {live && reviewing && <DepositReviewNotice flagged={!!b.deposit_flagged_at} />}
@@ -219,7 +193,7 @@ function ReservationControls({
                 </Link>
               </Button>
             )}
-            {!reviewing && !b.is_instant && untilStart >= 86400000 && (
+            {!reviewing && !b.is_instant && cancelAllowed && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -235,7 +209,7 @@ function ReservationControls({
           {!reviewing && !b.is_instant && (
             <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
               <AlertCircle className="h-3 w-3 shrink-0" />
-              {untilStart >= 86400000
+              {cancelAllowed
                 ? "상담 시작 24시간 전까지 취소할 수 있어요."
                 : "상담 시작 24시간 이내에는 취소할 수 없어요."}
             </p>
@@ -266,23 +240,6 @@ function getPaymentBadge(b: Booking) {
     label: statusLabel[b.status],
     className: statusBadgeClass[b.status],
   };
-}
-
-/**
- * avatar_url 은 비공개 avatars 버킷의 스토리지 경로이거나,
- * 이전 공개 버킷 URL 또는 카카오 등 외부 제공자의 절대 URL 일 수 있습니다.
- * 소유한 스토리지 객체는 현재 권한으로 짧은 수명의 서명 URL 을 생성합니다.
- */
-async function resolveAvatarUrl(value: string, userId: string): Promise<string> {
-  return resolveAvatarDisplayUrl({
-    value,
-    userId,
-    supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
-    signPath: async (path) => {
-      const { data, error } = await supabase.storage.from("avatars").createSignedUrl(path, 60 * 60);
-      return error ? "" : data?.signedUrl;
-    },
-  });
 }
 
 const favoritesReturn = "/mypage?view=favorites";
@@ -474,13 +431,10 @@ function MyPageForAccount() {
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id;
   const active = useRef(true);
-  const ownedToastIds = useRef(new Set<string | number>());
   useEffect(() => {
     active.current = true;
-    const toastIds = ownedToastIds.current;
     return () => {
       active.current = false;
-      for (const id of toastIds) if (id !== undefined) toast.dismiss?.(id);
     };
   }, []);
   const uploadAvatar = useServerFn(uploadAvatarFn);
@@ -508,48 +462,22 @@ function MyPageForAccount() {
   }, [userId, checkAvatarStatus]);
   const updateDisplayName = useServerFn(saveDisplayNameFn);
   const navigate = useNavigate();
-  // A toast may be clicked after navigation. Keep its destination fresh without reloading bookings.
-  const toastNavigate = useRef(navigate);
-  useEffect(() => {
-    toastNavigate.current = navigate;
-  }, [navigate]);
 
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [bookingStatus, setBookingStatus] = useState<"loading" | "error" | "ready">("loading");
-  const [bookingRetry, setBookingRetry] = useState(0);
+  const unreadCount = useAccountUnreadCount(userId);
+  const notifyReschedules = useRescheduleNotices((bookingId) =>
+    navigate({
+      to: "/booking-change/$bookingId",
+      params: { bookingId },
+      search: { tab: "history" },
+    }),
+  );
+  const { bookings, bookingStatus, cancel, retryBookings } = useAccountBookings(
+    userId,
+    notifyReschedules,
+  );
   const [bookingView, setBookingView] = useState<"list" | "calendar">("list");
   const [profileName, setProfileName] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string>("");
-  const [editing, setEditing] = useState<Booking | null>(null);
-  const [newDate, setNewDate] = useState("");
-  const [newTime, setNewTime] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  // 취소 플로우 — 공통 훅으로 관리
-  const cancel = useCancelBooking({
-    analyticsSource: "mypage",
-    onOptimisticUpdate: (bookingId, result) => {
-      setBookings((prev) =>
-        prev.map((b) =>
-          b.id === bookingId
-            ? {
-                ...b,
-                status: "cancelled",
-                refund_amount: result.refundAmount,
-                refund_policy_applied: result.refundPolicy,
-                cancelled_at: result.cancelledAt,
-              }
-            : b,
-        ),
-      );
-    },
-    onAfterRefetch: (_bookingId, fresh) => {
-      if (fresh) {
-        const f = fresh as Booking;
-        setBookings((prev) => prev.map((b) => (b.id === f.id ? f : b)));
-      }
-    },
-  });
 
   // 프로필 편집 다이얼로그
   const [profileOpen, setProfileOpen] = useState(false);
@@ -571,60 +499,6 @@ function MyPageForAccount() {
   const manualReduceMotion = useManualReduceMotion();
   const systemReduceMotion = useSystemReduceMotion();
 
-  // Keep this count authoritative across reconnects, retries and account switches.
-  const [unreadState, setUnreadState] = useState({ ownerId: "", count: 0 });
-  const unreadCount = unreadState.ownerId === userId ? unreadState.count : 0;
-
-  useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-    let generation = 0;
-    const refresh = async () => {
-      if (cancelled) return;
-      const current = ++generation;
-      const { count, error } = await supabase
-        .from("notifications")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", userId)
-        .is("read_at", null);
-      if (!cancelled && current === generation && !error)
-        setUnreadState({ ownerId: userId, count: count ?? 0 });
-    };
-    void refresh();
-    const channel = supabase
-      .channel(`mypage-notif:${userId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` },
-        () => {
-          void refresh();
-        },
-      )
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") void refresh();
-      });
-    let bc: BroadcastChannel | null = null;
-    try {
-      bc = new BroadcastChannel("notifications-sync");
-      bc.onmessage = (event) => {
-        if (event.data?.type === "read" && event.data?.userId === userId) void refresh();
-      };
-    } catch {
-      /* Realtime and focus remain available. */
-    }
-    const focus = () => {
-      void refresh();
-    };
-    window.addEventListener("focus", focus);
-    return () => {
-      cancelled = true;
-      ++generation;
-      void supabase.removeChannel(channel);
-      bc?.close();
-      window.removeEventListener("focus", focus);
-    };
-  }, [userId]);
-
   // 인증되지 않으면 로그인으로
   useEffect(() => {
     if (!authLoading && !userId) {
@@ -640,11 +514,7 @@ function MyPageForAccount() {
     const account = userId;
     let cancelled = false;
     async function loadProfile() {
-      const { data } = await supabase
-        .from("profiles")
-        .select("display_name, avatar_url")
-        .eq("user_id", account)
-        .maybeSingle();
+      const { data } = await loadAccountProfile(account);
       if (cancelled) return;
       if (data?.display_name) setProfileName(data.display_name);
       if (!data?.avatar_url) return;
@@ -659,164 +529,6 @@ function MyPageForAccount() {
     };
   }, [userId]);
 
-  useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-    setBookingStatus("loading");
-    const load = async () => {
-      const bRes = await supabase
-        .from("bookings")
-        .select(
-          "id, tarotist_id, is_instant, booking_date, booking_time, party_size, duration_min, status, price, paid_at, payment_status, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
-        )
-        .eq("user_id", userId)
-        .order("booking_date", { ascending: false })
-        .order("booking_time", { ascending: false });
-      if (cancelled) return;
-
-      if (bRes.error) {
-        setBookingStatus("error");
-      } else {
-        const newBookings = (bRes.data as unknown as Booking[]) ?? [];
-        setBookings(newBookings);
-        setBookingStatus("ready");
-        // 변경 요청 상태 알림 (승인/반려)
-        try {
-          const storageKey = `reschedule-seen-${userId}`;
-          const seen: Record<string, string> = JSON.parse(localStorage.getItem(storageKey) || "{}");
-          const next = { ...seen };
-          for (const b of newBookings) {
-            const status = b.reschedule_status;
-            if (!status) continue;
-            const prev = seen[b.id];
-            if (prev === status) continue;
-            const tName = b.tarotists?.name ?? "타로 선생님";
-            const fmt = (d: string) => formatBookingDate(d);
-            const reqTime =
-              b.pending_reschedule_date && b.pending_reschedule_time
-                ? `${fmt(b.pending_reschedule_date)} ${b.pending_reschedule_time.slice(0, 5)}`
-                : `${fmt(b.booking_date)} ${b.booking_time.slice(0, 5)}`;
-            if (status === "approved") {
-              ownedToastIds.current.add(
-                toast.success(`${tName} 타로 선생님과의 일정이 ${reqTime}(으)로 변경되었어요`, {
-                  description: "마이페이지에서 변경된 예약을 확인해보세요.",
-                  action: {
-                    label: "예약 보기",
-                    onClick: () => {
-                      if (!active.current) return;
-                      toastNavigate.current({
-                        to: "/booking-change/$bookingId",
-                        params: { bookingId: b.id },
-                        search: { tab: "history" },
-                      });
-                    },
-                  },
-                }),
-              );
-            } else if (status === "rejected") {
-              ownedToastIds.current.add(
-                toast.error(`${tName} 타로 선생님 변경 요청이 반려되었어요`, {
-                  description: `요청하신 ${reqTime} 일정은 진행이 어려워요. 다른 시간으로 다시 요청해주세요.`,
-                  action: {
-                    label: "다시 요청",
-                    onClick: () => {
-                      if (!active.current) return;
-                      toastNavigate.current({
-                        to: "/booking-change/$bookingId",
-                        params: { bookingId: b.id },
-                        search: { tab: "history" },
-                      });
-                    },
-                  },
-                }),
-              );
-            }
-            // pending 상태는 booking-change 페이지에서 이미 토스트로 안내했으므로 여기서는 알리지 않음
-            next[b.id] = status;
-          }
-          localStorage.setItem(storageKey, JSON.stringify(next));
-        } catch {
-          // localStorage 사용 불가 환경에서는 조용히 무시
-        }
-      }
-    };
-    void load().catch(() => {
-      if (!cancelled) setBookingStatus("error");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId, bookingRetry]);
-
-  // 예약 실시간 동기화: 관리자의 입금 확인(status/paid_at),
-  // 일정 변경 승인/반려, 취소 등이 발생하면 즉시 카드에 반영합니다.
-  useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-    const channel = supabase
-      .channel(`mypage-bookings-${userId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "bookings",
-          filter: `user_id=eq.${userId}`,
-        },
-        (payload) => {
-          if (cancelled) return;
-          const next = payload.new as Booking | null;
-          const old = payload.old as { id?: string } | null;
-          if (payload.eventType === "DELETE") {
-            if (!old?.id) return;
-            setBookings((prev) => prev.filter((b) => b.id !== old.id));
-            return;
-          }
-          if (!next?.id) return;
-          setBookings((prev) => {
-            const idx = prev.findIndex((b) => b.id === next.id);
-            if (idx === -1) {
-              // INSERT: /consult 에서 방금 만든 예약이 즉시 카드로 나타난다.
-              // postgres_changes payload 에는 조인된 tarotists 정보가 없으므로,
-              // 우선 낙관적으로 넣은 뒤 아래에서 조인 조회로 보강한다.
-              return [next, ...prev];
-            }
-            const merged = { ...prev[idx], ...next } as Booking;
-            const copy = prev.slice();
-            copy[idx] = merged;
-            return copy;
-          });
-          // INSERT 시 조인 필드(tarotists.name/title) 즉시 보강.
-          if (payload.eventType === "INSERT") {
-            (async () => {
-              const { data, error } = await supabase
-                .from("bookings")
-                .select(
-                  "id, tarotist_id, is_instant, booking_date, booking_time, party_size, duration_min, status, price, paid_at, payment_status, payment_route, confirmation_basis, deposit_reported_at, deposit_flagged_at, pending_reschedule_date, pending_reschedule_time, reschedule_status, refund_amount, refund_policy_applied, cancelled_at, payment_environment, tarotists ( name, title )",
-                )
-                .eq("id", next.id)
-                .maybeSingle();
-              if (cancelled || error || !data) return;
-              const refreshedBooking = data as unknown as Booking;
-              setBookings((prev) => {
-                const idx = prev.findIndex((b) => b.id === refreshedBooking.id);
-                if (idx === -1) return [refreshedBooking, ...prev];
-                const copy = prev.slice();
-                copy[idx] = { ...copy[idx], ...refreshedBooking };
-                return copy;
-              });
-            })();
-          }
-        },
-      )
-      .subscribe();
-    return () => {
-      cancelled = true;
-      supabase.removeChannel(channel);
-    };
-  }, [userId]);
-
-  const todayStr = kstParts().dateKey;
   // 상담 시작과 종료는 기기 날짜 대신 한국 시간의 예약 시각을 기준으로 계산한다.
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -844,36 +556,6 @@ function MyPageForAccount() {
         Number(!!b.is_instant) - Number(!!a.is_instant) || bookingStart(a) - bookingStart(b),
     );
   const past = filteredBookings.filter((b) => !currentBooking(b));
-
-  const openEdit = (b: Booking) => {
-    setEditing(b);
-    setNewDate(b.booking_date);
-    setNewTime(b.booking_time.slice(0, 5));
-  };
-
-  const saveChange = async () => {
-    if (!editing) return;
-    setSaving(true);
-    const { error } = await supabase
-      .from("bookings")
-      .update({ booking_date: newDate, booking_time: newTime })
-      .eq("id", editing.id);
-    if (!active.current) return;
-    setSaving(false);
-
-    if (error) {
-      toast.error("변경에 실패했어요");
-      return;
-    }
-
-    setBookings((prev) =>
-      prev.map((b) =>
-        b.id === editing.id ? { ...b, booking_date: newDate, booking_time: newTime } : b,
-      ),
-    );
-    toast.success("상담시간이 변경되었습니다");
-    setEditing(null);
-  };
 
   const formatDate = (d: string) => formatBookingDate(d);
 
@@ -957,7 +639,7 @@ function MyPageForAccount() {
       return;
     }
     setSavingPw(true);
-    const { error } = await supabase.auth.updateUser({ password: newPw });
+    const { error } = await updateAccountPassword(newPw);
     if (!active.current) return;
     setSavingPw(false);
     if (error) {
@@ -1168,11 +850,7 @@ function MyPageForAccount() {
               ) : bookingStatus === "error" ? (
                 <div className="space-y-3 rounded-2xl border p-5">
                   <p role="alert">예약 내역을 불러오지 못했어요.</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setBookingRetry((n) => n + 1)}
-                  >
+                  <Button type="button" variant="outline" onClick={retryBookings}>
                     예약 내역 다시 불러오기
                   </Button>
                 </div>
@@ -1485,60 +1163,6 @@ function MyPageForAccount() {
           <MyPageMenuLinks signedIn />
         </section>
       </main>
-
-      {/* 시간 변경 다이얼로그 */}
-      <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
-        <DialogContent className="bg-card border-gold/30">
-          <DialogHeader>
-            <DialogTitle className="font-display text-xl">상담시간 변경</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-5 py-2">
-            <div>
-              <label className="block text-sm text-gold mb-2">날짜 선택</label>
-              <input
-                type="date"
-                value={newDate}
-                min={todayStr}
-                onChange={(e) => setNewDate(e.target.value)}
-                className="w-full bg-input/50 border border-gold/20 rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold/60"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-gold mb-2">시간 선택</label>
-              <div className="grid grid-cols-3 gap-2">
-                {timeSlots.map((t) => (
-                  <button
-                    key={t}
-                    onClick={() => setNewTime(t)}
-                    className={`py-2 rounded-lg border text-sm transition-all ${
-                      newTime === t
-                        ? "border-gold bg-gold/15 text-gold font-medium"
-                        : "border-border bg-secondary/30 hover:border-gold/40"
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex items-start gap-2 p-3 rounded-lg bg-mystic/10 border border-mystic/20 text-xs text-muted-foreground">
-              <CheckCircle2 className="h-4 w-4 text-gold shrink-0 mt-0.5" />
-              상담 24시간 전까지 무료로 변경할 수 있습니다.
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button variant="ghost" onClick={() => setEditing(null)}>
-              취소
-            </Button>
-            <Button variant="gold" onClick={saveChange} disabled={saving}>
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              변경 저장
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* 프로필 편집 다이얼로그 */}
       <Dialog open={profileOpen} onOpenChange={setProfileOpen}>

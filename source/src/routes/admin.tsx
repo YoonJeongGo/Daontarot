@@ -1,6 +1,5 @@
 import { CashReview, LateTransfer } from "@/components/cash-review";
 import { ReviewShortcut } from "@/components/consult-review-shortcut";
-import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { AuthConnectionRetry } from "@/components/support-ui";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -12,7 +11,6 @@ import {
   Clock,
   User as UserIcon,
   Landmark,
-  Save,
   Receipt,
   Search as SearchIcon,
   X as XIcon,
@@ -30,7 +28,6 @@ import { useAppSettingsAuditToast } from "@/hooks/use-app-settings-audit-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   Table,
@@ -51,11 +48,13 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
-import { decideReschedule, cancelAdministrativeBooking } from "@/lib/booking-admin";
+import { useAdminBookings } from "@/hooks/use-admin-bookings";
+import type { AdminBooking } from "@/lib/admin-booking-data";
+import { useAdminPaymentSettings } from "@/hooks/use-admin-payment-settings";
+import { useAdminTimezoneNotice } from "@/hooks/use-admin-timezone-notice";
+import { AdminSettingsTab } from "@/components/admin-settings";
 import { useAdminAccess } from "@/hooks/use-admin-access";
-import { toast } from "@/lib/toast-dedupe";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -73,47 +72,6 @@ export const Route = createFileRoute("/admin")({
   }),
   component: () => <AdminRouteLayout />,
 });
-
-type AdminBooking = {
-  id: string;
-  user_id: string;
-  booking_date: string;
-  booking_time: string;
-  party_size: number;
-  duration_min: number;
-  price: number;
-  status: string;
-  depositor_name: string | null;
-  paid_at: string | null;
-  payment_route: string;
-  payment_environment: string;
-  is_instant: boolean;
-  deposit_reported_at?: string | null;
-  deposit_note: string | null;
-  pending_reschedule_date: string | null;
-  pending_reschedule_time: string | null;
-  reschedule_requested_at: string | null;
-  reschedule_status: "pending" | "approved" | "rejected" | null;
-  tarotists: { name: string; title: string; user_id: string | null } | null;
-  profiles: { display_name: string | null } | null;
-};
-
-type Settings = {
-  id: string;
-  bank_name: string;
-  account_number: string;
-  account_holder: string;
-  toss_link: string | null;
-  instructions: string | null;
-};
-
-type BookingStatus = "pending_payment" | "confirmed" | "cancelled" | "completed";
-const ALL_BOOKING_STATUSES: BookingStatus[] = [
-  "pending_payment",
-  "confirmed",
-  "completed",
-  "cancelled",
-];
 
 const adminSections = [
   {
@@ -223,21 +181,22 @@ function AdminAccountPage() {
   const [showPolicyActions, setShowPolicyActions] = useState(false);
   const { user, loading: authLoading, error: authError } = useAuth();
   const userId = user?.id;
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
   const access = useAdminAccess();
   const navigate = useNavigate();
 
   const checking = access.loading || !userId;
   const isAdmin = access.isAdmin;
-  const [bookings, setBookings] = useState<AdminBooking[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [actingId, setActingId] = useState<string | null>(null);
+
+  const {
+    bookings,
+    loading,
+    actingId,
+    cashRevision,
+    refreshCash,
+    cancelBooking,
+    applyRescheduleDecision,
+  } = useAdminBookings(isAdmin ? userId : undefined);
+  const payment = useAdminPaymentSettings(isAdmin);
   const [pendingAction, setPendingAction] = useState<{
     booking: AdminBooking;
     type: keyof typeof bookingActions;
@@ -245,25 +204,8 @@ function AdminAccountPage() {
   const actionTrigger = useRef<HTMLButtonElement | null>(null);
   const bookingTabs = useRef<HTMLDivElement>(null);
 
-  const [cashRevision, setCashRevision] = useState(0);
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [sendingTest, setSendingTest] = useState(false);
-
   // 운영 설정 변경 감사 이벤트를 관리자 세션에 실시간 토스트로 알린다.
   useAppSettingsAuditToast(isAdmin);
-
-  const STATUS_LABEL: Record<BookingStatus, string> = {
-    pending_payment: "입금 대기",
-    confirmed: "확정(입금 완료)",
-    completed: "완료",
-    cancelled: "취소",
-  };
-  const [blockingStatuses, setBlockingStatuses] = useState<BookingStatus[]>([
-    "pending_payment",
-    "confirmed",
-  ]);
-  const [savingBlocking, setSavingBlocking] = useState(false);
 
   // 입금 보고 탭 필터
   const [reportFrom, setReportFrom] = useState<Date | undefined>(undefined);
@@ -292,211 +234,9 @@ function AdminAccountPage() {
       });
   }, [authLoading, authError, user, navigate]);
 
-  // 데이터 로드
-  useEffect(() => {
-    if (!isAdmin) return;
-    let current = true;
-    const load = async () => {
-      const [bRes, sRes] = await Promise.all([
-        supabase
-          .from("bookings")
-          .select(
-            "id, user_id, booking_date, booking_time, party_size, duration_min, price, status, depositor_name, paid_at, payment_route, payment_environment, is_instant, deposit_reported_at, deposit_note, pending_reschedule_date, pending_reschedule_time, reschedule_requested_at, reschedule_status, tarotists ( name, title, user_id )",
-          )
-          .filter("payment_environment", "eq", "live")
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("payment_settings")
-          .select("id, bank_name, account_number, account_holder, toss_link, instructions")
-          .eq("is_active", true)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-      ]);
-      if (!current || !active.current) return;
-
-      if (bRes.data) {
-        // 프로필 닉네임 별도 조회
-        const userIds = Array.from(new Set(bRes.data.map((b) => b.user_id)));
-        const { data: profs } = await supabase
-          .from("profiles")
-          .select("user_id, display_name")
-          .in("user_id", userIds);
-        if (!current || !active.current) return;
-        const map = new Map((profs ?? []).map((p) => [p.user_id, p.display_name]));
-        const enriched = bRes.data.map((b) => ({
-          ...b,
-          profiles: { display_name: map.get(b.user_id) ?? null },
-        })) as AdminBooking[];
-        setBookings(enriched);
-        // 새로 접수된 예약 변경 요청 알림
-        try {
-          const storageKey = `admin-reschedule-seen:${userId}`;
-          const seen: Record<string, string> = JSON.parse(localStorage.getItem(storageKey) || "{}");
-          const next = { ...seen };
-          const newPending = enriched.filter(
-            (b) =>
-              b.reschedule_status === "pending" &&
-              b.reschedule_requested_at &&
-              seen[b.id] !== b.reschedule_requested_at,
-          );
-          if (newPending.length > 0) {
-            toast(`새로운 예약 변경 요청 ${newPending.length}건이 접수되었어요`);
-          }
-          for (const b of enriched) {
-            if (b.reschedule_status === "pending" && b.reschedule_requested_at) {
-              next[b.id] = b.reschedule_requested_at;
-            } else if (!b.reschedule_status) {
-              delete next[b.id];
-            }
-          }
-          localStorage.setItem(storageKey, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-      }
-      if (sRes.data) setSettings(sRes.data as Settings);
-      setLoading(false);
-    };
-    void load();
-    return () => {
-      current = false;
-    };
-  }, [isAdmin, userId, cashRevision]);
-
-  // 슬롯 점유 상태 설정 로드
-  useEffect(() => {
-    if (!isAdmin) return;
-    let current = true;
-    (async () => {
-      const { data } = await supabase
-        .from("app_settings")
-        .select("value")
-        .eq("key", "booking_blocking_statuses")
-        .maybeSingle();
-      if (!current || !active.current) return;
-      const v = data?.value;
-      if (Array.isArray(v)) {
-        const filtered = v.filter(
-          (s): s is BookingStatus =>
-            typeof s === "string" && (ALL_BOOKING_STATUSES as string[]).includes(s),
-        );
-        if (filtered.length > 0) setBlockingStatuses(filtered);
-      }
-    })();
-    return () => {
-      current = false;
-    };
-  }, [isAdmin]);
-
-  const toggleBlocking = (s: BookingStatus) => {
-    setBlockingStatuses((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
-  };
-
-  const saveBlockingStatuses = async () => {
-    setSavingBlocking(true);
-    const { error } = await supabase
-      .from("app_settings")
-      .upsert({ key: "booking_blocking_statuses", value: blockingStatuses }, { onConflict: "key" });
-    if (!active.current) return;
-    setSavingBlocking(false);
-    if (error) {
-      toast.error(safeActionError(error, "설정을 저장하지 못했습니다."));
-    } else {
-      toast.success("일정 미리보기 표시 설정이 저장되었습니다");
-    }
-  };
-
-  const sendTestNotification = async () => {
-    if (!user) return;
-    setSendingTest(true);
-    try {
-      const { error } = await supabase.from("notifications").insert({
-        user_id: user.id,
-        title: "테스트 알림",
-        body: `관리자 화면에서 발송된 테스트 알림입니다. (${new Date().toLocaleString("ko-KR")})`,
-        type: "test",
-      });
-      if (!active.current) return;
-      if (error) {
-        toast.error("테스트 알림 발송 실패", {
-          description: safeActionError(error, "알림을 보내지 못했습니다."),
-        });
-      } else {
-        toast.success("테스트 알림을 보냈어요. 우측 상단 알림 아이콘을 확인해 주세요.");
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("notifications:focus-latest"));
-        }
-      }
-    } catch (e) {
-      if (!active.current) return;
-      toast.error("테스트 알림 발송 실패", {
-        description: safeActionError(e, "알림을 보내지 못했습니다."),
-      });
-    } finally {
-      setSendingTest(false);
-    }
-  };
-
-  const cancelBooking = async (id: string) => {
-    if (!user) return;
-    setActingId(id);
-    try {
-      await cancelAdministrativeBooking(supabase, user.id, id);
-      setCashRevision((n) => n + 1);
-      if (!active.current) return;
-      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status: "cancelled" } : b)));
-      toast.success("취소 처리되었습니다. 환불 정보 기록은 실제 송금과 별도입니다.");
-    } catch (error) {
-      if (!active.current) return;
-      toast.error(
-        safeActionError(error, "예약을 취소하지 못했습니다. 예약 내역을 다시 확인해 주세요."),
-      );
-    } finally {
-      setActingId(null);
-    }
-  };
-
-  // 사용자가 보낸 예약 변경 요청을 승인합니다.
-  const applyRescheduleDecision = async (id: string, approve: boolean) => {
-    setActingId(id);
-    try {
-      const saved = await decideReschedule(supabase, id, approve);
-      if (!active.current) return;
-      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...saved } : b)));
-      toast.success(approve ? "변경 요청을 승인했습니다" : "변경 요청을 반려했습니다");
-    } catch (error) {
-      if (!active.current) return;
-      toast.error(safeActionError(error, "예약 변경을 처리하지 못했습니다."));
-    } finally {
-      setActingId(null);
-    }
-  };
   const approveReschedule = (id: string) => applyRescheduleDecision(id, true);
   const rejectReschedule = async (id: string) => {
     if (confirm("이 변경 요청을 반려할까요?")) await applyRescheduleDecision(id, false);
-  };
-
-  const saveSettings = async () => {
-    if (!settings) return;
-    setSavingSettings(true);
-    const { error } = await supabase
-      .from("payment_settings")
-      .update({
-        bank_name: settings.bank_name,
-        account_number: settings.account_number,
-        account_holder: settings.account_holder,
-        toss_link: settings.toss_link,
-        instructions: settings.instructions,
-      })
-      .eq("id", settings.id);
-    if (!active.current) return;
-    setSavingSettings(false);
-    if (error) {
-      toast.error("저장에 실패했어요");
-      return;
-    }
-    toast.success("결제 계좌 정보가 저장되었습니다");
   };
 
   const reportTime = (b: AdminBooking) => b.deposit_reported_at ?? b.paid_at;
@@ -732,13 +472,7 @@ function AdminAccountPage() {
             반환 대조
           </a>
         );
-      return (
-        <LateTransfer
-          actor={userId}
-          booking={booking}
-          onChange={() => setCashRevision((n) => n + 1)}
-        />
-      );
+      return <LateTransfer actor={userId} booking={booking} onChange={refreshCash} />;
     }
     if (booking.status !== "pending_payment" && booking.status !== "confirmed") {
       return <span className="text-sm text-muted-foreground">변경 불가</span>;
@@ -827,12 +561,7 @@ function AdminAccountPage() {
           {userId && <ReviewShortcut actor={userId} />}
         </div>
         {userId && (
-          <CashReview
-            key={userId}
-            actor={userId}
-            revision={cashRevision}
-            onChange={() => setCashRevision((n) => n + 1)}
-          />
+          <CashReview key={userId} actor={userId} revision={cashRevision} onChange={refreshCash} />
         )}
         <nav
           aria-label="관리자 메뉴"
@@ -1549,127 +1278,7 @@ function AdminAccountPage() {
             )}
           </TabsContent>
 
-          <TabsContent value="settings">
-            <div className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-6 mb-4 max-w-xl">
-              <h3 className="font-medium mb-1">알림 테스트</h3>
-              <p className="text-sm text-muted-foreground mb-3">
-                내 계정으로 테스트 알림을 발송해 우측 상단 종 아이콘에서 확인할 수 있어요.
-              </p>
-              <Button variant="outline" onClick={sendTestNotification} disabled={sendingTest}>
-                {sendingTest ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                테스트 알림 보내기
-              </Button>
-            </div>
-            <div className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-6 mb-4 max-w-xl">
-              <h3 className="font-medium mb-1">일정 미리보기 표시 상태</h3>
-              <p className="text-sm text-muted-foreground mb-3">
-                상담사 일정 미리보기에서 표시할 예약 상태입니다. 이 설정은 실제 예약 가능 여부를
-                바꾸지 않습니다. 취소된 예약을 제외한 기존 상담 시간에는 중복 예약할 수 없습니다.
-              </p>
-              <div className="flex flex-wrap gap-2 mb-4">
-                {ALL_BOOKING_STATUSES.map((s) => {
-                  const active = blockingStatuses.includes(s);
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => toggleBlocking(s)}
-                      className={`text-xs px-3 py-1.5 rounded-full border transition-all ${
-                        active
-                          ? "border-gold bg-gold/20 text-gold"
-                          : "border-border bg-muted/20 text-muted-foreground hover:border-gold/40"
-                      }`}
-                    >
-                      {active ? "✓ " : ""}
-                      {STATUS_LABEL[s]}
-                    </button>
-                  );
-                })}
-              </div>
-              <Button variant="hero" onClick={saveBlockingStatuses} disabled={savingBlocking}>
-                {savingBlocking ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4" />
-                )}
-                저장
-              </Button>
-            </div>
-            <div className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-6 mb-4 max-w-xl">
-              <h3 className="font-medium mb-1">입금 보고와 취소 처리</h3>
-              <p className="text-sm text-muted-foreground">
-                취소가 완료된 예약에는 입금 보고를 할 수 없습니다. 입금 보고 후 취소 조건을 충족해
-                취소하면 기존 입금 내역과 환불 대상 금액이 보존됩니다. 실제 환불 송금은 별도 확인이
-                필요합니다. 현재 예약 처리에 적용되지 않는 우선순위 선택 기능은 제공하지 않습니다.
-              </p>
-            </div>
-            {settings ? (
-              <div className="rounded-2xl border border-gold/20 bg-card/40 backdrop-blur-sm p-6 space-y-4 max-w-xl">
-                <div>
-                  <Label htmlFor="bank">은행명</Label>
-                  <Input
-                    id="bank"
-                    value={settings.bank_name}
-                    onChange={(e) => setSettings({ ...settings, bank_name: e.target.value })}
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="account">계좌번호</Label>
-                  <Input
-                    id="account"
-                    value={settings.account_number}
-                    onChange={(e) => setSettings({ ...settings, account_number: e.target.value })}
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="holder">예금주</Label>
-                  <Input
-                    id="holder"
-                    value={settings.account_holder}
-                    onChange={(e) => setSettings({ ...settings, account_holder: e.target.value })}
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="toss">토스 송금 링크 (선택)</Label>
-                  <Input
-                    id="toss"
-                    value={settings.toss_link ?? ""}
-                    onChange={(e) => setSettings({ ...settings, toss_link: e.target.value })}
-                    placeholder="https://toss.me/..."
-                    className="mt-1.5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="instructions">안내 문구</Label>
-                  <Textarea
-                    id="instructions"
-                    rows={4}
-                    value={settings.instructions ?? ""}
-                    onChange={(e) => setSettings({ ...settings, instructions: e.target.value })}
-                    className="mt-1.5"
-                  />
-                </div>
-                <Button
-                  variant="hero"
-                  onClick={saveSettings}
-                  disabled={savingSettings}
-                  className="w-full"
-                >
-                  {savingSettings ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
-                  저장
-                </Button>
-              </div>
-            ) : (
-              <p className="text-muted-foreground">계좌 정보가 없습니다.</p>
-            )}
-          </TabsContent>
+          {userId && <AdminSettingsTab userId={userId} payment={payment} />}
         </Tabs>
       </main>
 
@@ -1769,125 +1378,15 @@ function TimezoneNotice() {
 }
 
 function TimezoneNoticeToggle() {
-  const STORAGE_KEY = "admin:timezoneNoticeOpen";
-  const { user } = useAuth();
-  const [open, setOpen] = useState(false);
-  const [defaultOpen, setDefaultOpen] = useState<boolean | null>(null);
-  const [savingDefault, setSavingDefault] = useState(false);
-  const [initialized, setInitialized] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    const init = async () => {
-      // Read session-level override from localStorage first.
-      let stored: string | null = null;
-      if (typeof window !== "undefined") {
-        try {
-          stored = window.localStorage.getItem(STORAGE_KEY);
-        } catch {
-          // ignore storage access errors
-        }
-      }
-
-      // Then load this admin's saved default from the database.
-      let dbDefault: boolean | null = null;
-      if (user) {
-        const { data } = await supabase
-          .from("user_preferences")
-          .select("admin_timezone_notice_default_open")
-          .eq("user_id", user.id)
-          .maybeSingle();
-        if (data && typeof data.admin_timezone_notice_default_open === "boolean") {
-          dbDefault = data.admin_timezone_notice_default_open;
-        }
-      }
-
-      if (cancelled) return;
-      setDefaultOpen(dbDefault);
-      // Session override (localStorage) takes precedence; otherwise fall back
-      // to the admin's saved default; otherwise collapsed.
-      if (stored === "true" || stored === "false") {
-        setOpen(stored === "true");
-      } else if (dbDefault !== null) {
-        setOpen(dbDefault);
-      }
-      setInitialized(true);
-    };
-    void init();
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
-
-  useEffect(() => {
-    if (!initialized) return;
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, String(open));
-    } catch {
-      // ignore
-    }
-  }, [open, initialized]);
-
-  const saveAsDefault = async () => {
-    if (!user) {
-      toast.error("로그인 정보를 확인할 수 없습니다.");
-      return;
-    }
-    setSavingDefault(true);
-    const { error } = await supabase
-      .from("user_preferences")
-      .upsert(
-        { user_id: user.id, admin_timezone_notice_default_open: open },
-        { onConflict: "user_id" },
-      );
-    setSavingDefault(false);
-    if (error) {
-      toast.error("기본값 저장에 실패했습니다.");
-      return;
-    }
-    setDefaultOpen(open);
-    toast.success(
-      open
-        ? "앞으로 시간대 안내가 기본 펼침 상태로 표시됩니다."
-        : "앞으로 시간대 안내가 기본 접힘 상태로 표시됩니다.",
-    );
-  };
-
-  const isDefault = defaultOpen === open;
-  const isAlreadyInitialDefault = (defaultOpen ?? false) === false;
-
-  const resetDefault = async () => {
-    if (!user) {
-      toast.error("로그인 정보를 확인할 수 없습니다.");
-      return;
-    }
-    setSavingDefault(true);
-    const { error } = await supabase
-      .from("user_preferences")
-      .upsert(
-        { user_id: user.id, admin_timezone_notice_default_open: false },
-        { onConflict: "user_id" },
-      );
-    setSavingDefault(false);
-    if (error) {
-      toast.error("기본값 초기화에 실패했습니다.");
-      return;
-    }
-    setDefaultOpen(false);
-    // Also clear the per-browser session override so this browser immediately
-    // reflects the reset default instead of staying expanded from localStorage.
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // ignore
-      }
-    }
-    setOpen(false);
-    toast.success("시간대 안내 기본값이 접힘 상태로 초기화되었습니다.");
-  };
-
+  const {
+    open,
+    setOpen,
+    saveAsDefault,
+    resetDefault,
+    savingDefault,
+    isDefault,
+    isAlreadyInitialDefault,
+  } = useAdminTimezoneNotice();
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-3">

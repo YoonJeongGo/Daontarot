@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { readDepositStatus } from "@/lib/checkout-data";
 import { depositReview, type DepositFields } from "@/lib/deposit-review";
 
 // Realtime is optional. While a transfer is being reconciled, also recover on
@@ -17,14 +17,7 @@ export function useDepositRefresh<T extends DepositFields & { id: string }>(
       if (busy || closed || document.visibilityState === "hidden") return;
       busy = true;
       try {
-        const { data, error } = await supabase
-          .from("bookings")
-          .select(
-            "id,status,paid_at,payment_status,payment_route,confirmation_basis,deposit_reported_at,deposit_flagged_at,refund_amount",
-          )
-          .eq("id", booking.id)
-          .eq("user_id", userId)
-          .maybeSingle();
+        const { data, error } = await readDepositStatus(booking.id, userId);
         if (closed || error || data?.id !== booking.id) return;
         if (data.status === "pending_payment" && !depositReview(data)) return;
         setBooking((prev) => (prev === booking ? { ...prev, ...data } : prev));

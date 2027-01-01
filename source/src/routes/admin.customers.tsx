@@ -1,6 +1,5 @@
-import { safeActionError } from "@/lib/action-error";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Loader2,
   RefreshCw,
@@ -14,12 +13,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
-import { useAdminAccess } from "@/hooks/use-admin-access";
+import { useAdminCustomers } from "@/hooks/use-admin-customers";
+import { groupCustomers, type PayFilter } from "@/lib/admin-customer-directory";
+import { type AdminAccess, useAdminAccess } from "@/hooks/use-admin-access";
 import { useAccessAudit } from "@/hooks/use-access-audit";
 import { AccessDeniedNotice } from "@/components/access-denied-notice";
 import { toast } from "@/lib/toast-dedupe";
-import { validateProfilePhone } from "@/lib/profile-validation";
 import { CustomerBookingStats } from "@/components/customer-booking-stats";
 import { UnpaidAgingChart } from "@/components/unpaid-aging-chart";
 import {
@@ -60,46 +59,9 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "취소됨",
 };
 
-type BookingRow = {
-  id: string;
-  user_id: string;
-  booking_date: string;
-  booking_time: string;
-  party_size: number;
-  duration_min: number;
-  price: number;
-  status: string;
-  payment_status: string;
-  depositor_name: string | null;
-  contact_phone: string | null;
-  payment_due_at: string | null;
-  auto_cancelled_at: string | null;
-  created_at: string;
-};
-
-type ProfileRow = {
-  user_id: string;
-  display_name: string | null;
-  nickname: string | null;
-  phone: string | null;
-};
-
-type Customer = {
-  userId: string;
-  name: string;
-  phone: string | null;
-  bookings: BookingRow[];
-  total: number;
-  unpaid: number;
-  lastDate: string | null;
-};
-
 function normTime(t: string) {
   return t.slice(0, 5);
 }
-
-// 결제 상태 필터: 미결제 / 입금 대기(예약이 입금대기 상태인 미결제) / 결제 완료
-type PayFilter = "all" | "unpaid" | "pending" | "paid" | "refunded";
 
 const PAY_FILTERS: { value: PayFilter; label: string }[] = [
   { value: "all", label: "전체" },
@@ -109,27 +71,18 @@ const PAY_FILTERS: { value: PayFilter; label: string }[] = [
   { value: "refunded", label: "환불" },
 ];
 
-function matchesPayFilter(b: BookingRow, f: PayFilter) {
-  const ps = toPaymentStatus(b.payment_status);
-  if (f === "all") return true;
-  if (f === "unpaid") return ps === "unpaid" && b.status !== "cancelled";
-  if (f === "pending") return ps === "unpaid" && b.status === "pending_payment";
-  if (f === "paid") return ps === "paid";
-  return ps === "refunded";
-}
-
 function AdminCustomersPage() {
   const access = useAdminAccess();
-  const [bookings, setBookings] = useState<BookingRow[]>([]);
-  const [profiles, setProfiles] = useState<ProfileRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+
+  return <AdminCustomerDirectory key={access.userId} access={access} />;
+}
+
+function AdminCustomerDirectory({ access }: { access: AdminAccess }) {
   const [search, setSearch] = useState("");
   const [payFilter, setPayFilter] = useState<PayFilter>("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [editPhone, setEditPhone] = useState("");
-  const [saving, setSaving] = useState(false);
 
   const denyReason = !access.signedIn
     ? ("signed_out" as const)
@@ -148,83 +101,10 @@ function AdminCustomersPage() {
     roles: access.permissions,
   });
 
-  const load = useCallback(async () => {
-    if (!access.isAdmin) return;
-    setLoading(true);
-    const [bRes, pRes] = await Promise.all([
-      supabase
-        .from("bookings")
-        .select(
-          "id, user_id, booking_date, booking_time, party_size, duration_min, price, status, payment_status, depositor_name, contact_phone, payment_due_at, auto_cancelled_at, created_at",
-        )
-        .filter("payment_environment", "eq", "live")
-        .order("booking_date", { ascending: false })
-        .limit(500),
-      supabase.from("profiles").select("user_id, display_name, nickname, phone").limit(500),
-    ]);
-    if (bRes.error || pRes.error) {
-      setError(safeActionError(bRes.error ?? pRes.error, "고객 정보를 불러오지 못했습니다."));
-    } else {
-      setError(null);
-      setBookings((bRes.data ?? []) as BookingRow[]);
-      setProfiles((pRes.data ?? []) as ProfileRow[]);
-    }
-    setLoading(false);
-  }, [access.isAdmin]);
-
-  useEffect(() => {
-    if (access.loading) return;
-    void load();
-  }, [access.loading, load]);
-
-  // 자동 취소·입금 확인 등 예약 변경을 실시간으로 반영한다.
-  useEffect(() => {
-    if (!access.isAdmin) return;
-    const channel = supabase
-      .channel("admin-customers-bookings")
-      .on("postgres_changes", { event: "*", schema: "public", table: "bookings" }, () => {
-        void load();
-      })
-      .subscribe();
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [access.isAdmin, load]);
-
-  const customers = useMemo<Customer[]>(() => {
-    const byUser = new Map<string, BookingRow[]>();
-    for (const b of bookings) {
-      if (!matchesPayFilter(b, payFilter)) continue;
-      const list = byUser.get(b.user_id) ?? [];
-      list.push(b);
-      byUser.set(b.user_id, list);
-    }
-    const profileMap = new Map(profiles.map((p) => [p.user_id, p]));
-    // 결제 상태 필터가 걸린 동안에는 해당 예약이 있는 예약자만 남긴다.
-    const ids =
-      payFilter === "all"
-        ? new Set<string>([...byUser.keys(), ...profileMap.keys()])
-        : new Set<string>(byUser.keys());
-    const out: Customer[] = [];
-    for (const id of ids) {
-      const list = (byUser.get(id) ?? []).sort((a, b) =>
-        a.booking_date < b.booking_date ? 1 : -1,
-      );
-      const p = profileMap.get(id);
-      out.push({
-        userId: id,
-        name: p?.display_name || p?.nickname || "이름 미등록",
-        phone: list.find((b) => b.contact_phone)?.contact_phone ?? p?.phone ?? null,
-        bookings: list,
-        total: list.reduce((s, b) => s + b.price, 0),
-        unpaid: list.filter(
-          (b) => toPaymentStatus(b.payment_status) === "unpaid" && b.status !== "cancelled",
-        ).length,
-        lastDate: list[0]?.booking_date ?? null,
-      });
-    }
-    return out.sort((a, b) => ((a.lastDate ?? "") < (b.lastDate ?? "") ? 1 : -1));
-  }, [bookings, profiles, payFilter]);
+  const { records, loading, error, load, saving, saveContact } = useAdminCustomers(
+    !access.loading && !denyReason,
+  );
+  const customers = useMemo(() => groupCustomers(records, payFilter), [records, payFilter]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -240,25 +120,10 @@ function AdminCustomersPage() {
   // 검색 결과에 해당하는 예약만 통계에 반영한다.
   const statsBookings = useMemo(() => filtered.flatMap((c) => c.bookings), [filtered]);
 
-  const saveContact = async (bookingId: string) => {
-    const err = validateProfilePhone(editPhone);
-    if (err) {
-      toast.error(err);
-      return;
+  const saveEditedPhone = async (bookingId: string) => {
+    if (await saveContact(bookingId, editPhone)) {
+      setEditId((current) => (current === bookingId ? null : current));
     }
-    setSaving(true);
-    const { error: upErr } = await supabase
-      .from("bookings")
-      .update({ contact_phone: editPhone.trim() })
-      .eq("id", bookingId);
-    setSaving(false);
-    if (upErr) {
-      toast.error(safeActionError(upErr, "연락처를 저장하지 못했습니다."));
-      return;
-    }
-    toast.success("연락처를 저장했어요");
-    setEditId(null);
-    await load();
   };
 
   const exportCsv = () => {
@@ -525,7 +390,7 @@ function AdminCustomersPage() {
                                 <Button
                                   size="sm"
                                   disabled={saving}
-                                  onClick={() => void saveContact(b.id)}
+                                  onClick={() => void saveEditedPhone(b.id)}
                                 >
                                   저장
                                 </Button>

@@ -1,50 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { z } from "zod";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { supabase } from "@/integrations/supabase/client";
-import type { DatabaseResult } from "@/lib/booking-contracts";
-import { readCredits, matchReceipt, transferReference, type Credit } from "@/lib/bank-statement";
+import {
+  loadCashQueue,
+  recordCashReview,
+  reviewEvidence,
+  canCorrectEvidence,
+  type Case,
+  type Task,
+} from "@/lib/cash-review";
+import { readCredits, matchReceipt, type Credit } from "@/lib/bank-statement";
 
-async function request(name: string, parameters: Record<string, unknown>) {
-  const api = supabase as unknown as {
-    rpc: (
-      name: string,
-      parameters: Record<string, unknown>,
-    ) => PromiseLike<DatabaseResult> & {
-      abortSignal?: (s: AbortSignal) => PromiseLike<DatabaseResult>;
-    };
-  };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
-  try {
-    const builder = api.rpc(name, parameters);
-    return await (builder.abortSignal?.(controller.signal) ?? builder);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-const row = z.object({
-  note: z.string().nullish(),
-  id: z.string().uuid(),
-  teacher: z.string(),
-  depositor: z.string().nullable(),
-  instant: z.boolean(),
-  reportedAt: z.string().nullable(),
-  price: z.number().int().positive(),
-  flagged: z.boolean(),
-  slot: z.string(),
-  claimedAt: z.string().nullable(),
-  mine: z.boolean(),
-  receiptHint: z.string().nullable(),
-  payoutHint: z.string().nullable(),
-  refundedAt: z.string().nullable(),
-  step: z.enum(["verify", "return", "claim", "payout", "done", "reconcile"]),
-});
-type Case = z.infer<typeof row>;
-type Task = Exclude<Case["step"], "done"> | "flag";
 const label = {
   verify: "입금 대조 후 확정",
   reconcile: "이전 입금 대조",
@@ -81,7 +49,6 @@ const date = (s: string) =>
     timeZone: "Asia/Seoul",
   });
 const won = (n: number) => n.toLocaleString("ko-KR") + "원";
-const result = z.object({ actorId: z.string(), items: z.array(row) });
 export function CashReview({
   actor,
   onChange,
@@ -110,11 +77,8 @@ export function CashReview({
     setLoading(true);
     setIssue("");
     try {
-      const { data, error } = await request("cash_review_queue", { _actor: actor });
-      if (error) throw error;
-      const v = result.parse(data);
-      if (v.actorId !== actor) throw Error();
-      if (n === generation.current) setItems(v.items);
+      const items = await loadCashQueue(actor);
+      if (n === generation.current) setItems(items);
     } catch {
       if (n === generation.current) {
         setItems([]);
@@ -430,36 +394,15 @@ function ReviewDialog({
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const proof = task !== "claim" && task !== "flag";
-  const referenceMismatch = candidate && candidate !== reference.trim().toUpperCase();
-  const valid =
-    ack &&
-    !referenceMismatch &&
-    (!proof ||
-      (transferReference.test(reference.trim().toUpperCase()) && amount === String(b.price)));
+  const input = { task, booking: b, ack, candidate, reference, amount };
+  const { valid, proof, referenceMismatch } = reviewEvidence(input);
   async function submit() {
     if (!valid || lock.current || stale) return;
     lock.current = true;
     setBusy(true);
     setError("");
     try {
-      const { data, error } = await request("review_cash_booking", {
-        _actor: actor,
-        _booking: b.id,
-        _action: task,
-        _amount: b.price,
-        _reference: proof ? reference.trim() : "",
-        _acknowledge: true,
-      });
-      if (error) throw error;
-      const v = z
-        .object({
-          bookingId: z.literal(b.id),
-          actorId: z.literal(actor),
-          action: z.literal(task),
-          duplicate: z.boolean(),
-        })
-        .parse(data);
+      const v = await recordCashReview(actor, input);
       close(
         v.duplicate
           ? "이미 기록된 거래입니다. 다시 이체하지 마세요."
@@ -467,7 +410,7 @@ function ReviewDialog({
       );
     } catch (e) {
       const code = (e as { message?: string })?.message ?? "";
-      if (code !== "DUPLICATE_REFERENCE" && code !== "CHECK_EVIDENCE") setStale(true);
+      if (!canCorrectEvidence(code)) setStale(true);
       setError(
         warnings[code] ??
           "처리 결과를 확인할 수 없어요. 다시 이체하지 말고 창을 닫아 최신 목록과 은행 내역을 확인해 주세요.",

@@ -49,10 +49,20 @@ export function paidBooking(b: DepositFields) {
   );
 }
 
+export type ReportPaymentResult = {
+  ok: true;
+  bookingId: string;
+  status: string;
+  paidAt: string | null;
+  reportedAt: string | null;
+  depositorName: string;
+  alreadyReported: boolean;
+};
+
 // Realtime confirmation or cancellation may arrive before the report request returns.
 export function acceptReport<T extends DepositFields & { id: string }>(
   booking: T | null,
-  result: import("./report-payment.functions").ReportPaymentResult,
+  result: ReportPaymentResult,
 ) {
   if (
     !booking ||
@@ -87,4 +97,30 @@ export function reportDeadline(booking: {
       ? 0
       : Infinity;
   return Math.min(start, due);
+}
+
+export type CheckoutFields = DepositFields & Parameters<typeof reportDeadline>[0];
+
+export function canSubmitReport(booking: CheckoutFields, now = Date.now()) {
+  return canReportDeposit(booking) && reportDeadline(booking) > now;
+}
+
+export function checkoutStage(booking: DepositFields | null) {
+  if (!booking) return "awaiting_deposit";
+  if (booking.status === "cancelled" || booking.payment_status === "refunded") return "cancelled";
+  if (paidBooking(booking)) return "confirmed";
+  return canReportDeposit(booking) ? "awaiting_deposit" : "verifying";
+}
+
+// Both the form and authenticated server entry validate the same normalized input.
+export function depositReportInput(
+  name: unknown,
+  note: unknown,
+): { error: string } | { depositorName: string; memo: string | null } {
+  const depositorName = typeof name === "string" ? name.trim() : "";
+  if (depositorName.length < 1 || depositorName.length > 30)
+    return { error: "입금자명을 1~30자로 입력해주세요" };
+  const memo = typeof note === "string" ? note.trim() : "";
+  if (memo.length > 500) return { error: "메모는 500자 이내로 입력해주세요" };
+  return { depositorName, memo: memo || null };
 }
